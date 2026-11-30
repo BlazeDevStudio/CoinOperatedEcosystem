@@ -667,15 +667,16 @@ def calculate_overlay_size(staging_dir: str) -> int:
 
 def build_imagebuilder_cmd(profile: dict, files_dir: str, include_rental: bool = False) -> str:
     """Construct exact OpenWrt ImageBuilder command."""
-    arch = profile["target_architecture"]
-    profile_id = profile["profile_id"]
+    target = profile.get("imagebuilder_profile", profile["profile_id"])
+    if not isinstance(target, str) or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._-]*", target):
+        raise ValueError("Invalid ImageBuilder profile ID")
     packages = list(RECOMMENDED_PACKAGES)
     if include_rental:
         packages.extend(RENTAL_PACKAGES)
     all_packages = packages + EXCLUDED_PACKAGES
     pkg_str = " ".join(all_packages)
     return "make image PROFILE={} PACKAGES={} FILES={}".format(
-        shlex.quote(profile_id),
+        shlex.quote(target),
         shlex.quote(pkg_str),
         shlex.quote(os.path.abspath(files_dir)),
     )

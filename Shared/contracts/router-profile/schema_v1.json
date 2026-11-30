@@ -17,6 +17,11 @@
       "type": "string",
       "pattern": "^[a-z0-9_-]+$"
     },
+    "imagebuilder_profile": {
+      "description": "OpenWrt ImageBuilder PROFILE for the exact board revision when it differs from profile_id.",
+      "type": "string",
+      "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._-]*$"
+    },
     "name": {
       "type": "string"
     },
