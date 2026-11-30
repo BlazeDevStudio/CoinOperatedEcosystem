@@ -731,7 +731,7 @@ class TestPackageApplianceFirmware(unittest.TestCase):
     def test_build_imagebuilder_cmd(self):
         p = load_profile("ew1200g-pro")
         cmd = build_imagebuilder_cmd(p, "/tmp/staging", include_rental=False)
-        self.assertTrue(cmd.startswith("make image PROFILE=ew1200g-pro"))
+        self.assertIn("PROFILE=ruijie_rg-ew1200g-pro-v1.1", shlex.split(cmd))
         self.assertIn("nftables", cmd)
         self.assertIn("firewall4", cmd)
         self.assertNotIn("openssl-util", cmd)
@@ -741,12 +741,25 @@ class TestPackageApplianceFirmware(unittest.TestCase):
         cmd_rental = build_imagebuilder_cmd(p, "/tmp/staging", include_rental=True)
         self.assertIn("openssl-util", cmd_rental)
 
+    def test_ruijie_validation_preserves_blaze_identity(self):
+        from validate_all_profiles import validate_profile
+
+        result = validate_profile("ew1200g-pro", self.temp_dir)
+        self.assertEqual(result["profile_id"], "ew1200g-pro")
+
+    def test_invalid_imagebuilder_profile_is_rejected(self):
+        p = load_profile("ew1200g-pro")
+        for invalid in (None, "", "two boards", "board/other"):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                build_imagebuilder_cmd(dict(p, imagebuilder_profile=invalid), "/tmp/staging")
+
     def test_stage_overlay_execution(self):
         staging_dest = os.path.join(self.temp_dir, "staging_ew1200g")
         p = load_profile("ew1200g-pro")
         manifest = stage_overlay(p, DEFAULT_ROOTFS, staging_dest)
 
         self.assertEqual(manifest["profile_id"], "ew1200g-pro")
+        self.assertIn("PROFILE=ruijie_rg-ew1200g-pro-v1.1", shlex.split(manifest["imagebuilder_command"]))
         self.assertGreater(manifest["overlay_size_kb"], 50)
         self.assertFalse(manifest["include_rental"])
         self.assertTrue(os.path.isfile(os.path.join(staging_dest, "etc", "config", "network")))

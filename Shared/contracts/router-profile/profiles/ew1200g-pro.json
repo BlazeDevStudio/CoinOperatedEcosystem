@@ -1,5 +1,6 @@
 {
   "profile_id": "ew1200g-pro",
+  "imagebuilder_profile": "ruijie_rg-ew1200g-pro-v1.1",
   "name": "Ruijie RG-EW1200G Pro v1.1",
   "version": "1.0.0",
   "target_architecture": "ramips/mt7621",

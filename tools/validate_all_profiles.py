@@ -160,8 +160,9 @@ def validate_profile(profile_path: str, temp_base: str) -> dict:
         raise PermissionError(f"Build script not executable for {pid}")
     with open(script_standalone, "r", encoding="utf-8") as f:
         script_content = f.read()
-    if f"PROFILE={pid}" not in script_content:
-        raise ValueError(f"Build script missing PROFILE={pid}")
+    target = profile.get("imagebuilder_profile", pid)
+    if not any(line.startswith(f"make image PROFILE={target} ") for line in script_content.splitlines()):
+        raise ValueError(f"Build script missing ImageBuilder command for PROFILE={target}")
 
     # 2. Stage with rental
     stage_rental = os.path.join(temp_base, f"stage_{pid}_rental")
