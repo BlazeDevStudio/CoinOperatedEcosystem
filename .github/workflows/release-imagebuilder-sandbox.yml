@@ -88,6 +88,19 @@ jobs:
         env:
           PHX_REQUIRE_BWRAP: "1"
           PYTHONDONTWRITEBYTECODE: "1"
-          TMPDIR: /var/tmp
           PATH: /usr/bin:/bin
-        run: python3 tools/test_package_appliance_firmware.py -v
+        shell: bash
+        run: |
+          # Both /var/tmp and the hosted checkout under /home are masked.
+          # Provision only the private fixture directory with host privileges.
+          fixture_root=$(sudo -n mktemp -d /var/local/phx-imagebuilder.XXXXXXXXXX)
+          trap 'rm -rf -- "$fixture_root/source" "$fixture_root/tmp"; sudo -n rmdir -- "$fixture_root"' EXIT
+          sudo -n chown "$(id -u):$(id -g)" "$fixture_root"
+          mkdir -m 700 "$fixture_root/source" "$fixture_root/tmp"
+          git archive HEAD -- \
+            tools/test_package_appliance_firmware.py tools/package_appliance_firmware.py \
+            tools/run_imagebuilder_sandbox.py tools/check_imagebuilder_sandbox_host.py \
+            tools/imagebuilder_bwrap_trust.py Shared/contracts/router-profile/profiles \
+            Pisowifi/openwrt/rootfs Rental/openwrt | tar -x -C "$fixture_root/source"
+          cd "$fixture_root/source"
+          TMPDIR="$fixture_root/tmp" python3 tools/test_package_appliance_firmware.py -v
