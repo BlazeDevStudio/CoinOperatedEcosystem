@@ -58,7 +58,7 @@ class TestValidateProfileDiagnostics(unittest.TestCase):
     def _validate(self, *, run_result=None, run_error=None):
         content_by_path = {
             self.network_uci: "config device 'br_lan'\n",
-            self.script_standalone: "PROFILE=test-router\n",
+            self.script_standalone: "make image PROFILE=test-router PACKAGES=nftables FILES=/tmp/staging\n",
         }
 
         def fake_open(path, mode="r", encoding=None):

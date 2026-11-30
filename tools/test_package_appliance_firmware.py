@@ -741,6 +741,12 @@ class TestPackageApplianceFirmware(unittest.TestCase):
         cmd_rental = build_imagebuilder_cmd(p, "/tmp/staging", include_rental=True)
         self.assertIn("openssl-util", cmd_rental)
 
+    def test_ruijie_validation_preserves_blaze_identity(self):
+        from validate_all_profiles import validate_profile
+
+        result = validate_profile("ew1200g-pro", self.temp_dir)
+        self.assertEqual(result["profile_id"], "ew1200g-pro")
+
     def test_invalid_imagebuilder_profile_is_rejected(self):
         p = load_profile("ew1200g-pro")
         for invalid in (None, "", "two boards", "board/other"):
