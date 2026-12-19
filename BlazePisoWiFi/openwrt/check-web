@@ -1,0 +1,15 @@
+#!/bin/sh
+set -eu
+. /usr/lib/blazepiso/common
+address=$(uci -q get network.bpz.ipaddr)
+ip_ok "$address"
+chain=$(nft list chain inet blazepiso captive)
+for port in 80 443;do
+ printf '%s\n' "$chain" | grep -F "ip daddr $address tcp dport $port redirect" >/dev/null || exit 1
+done
+wget -qO /dev/null "http://$address:8088/"
+wget -qO /dev/null http://127.0.0.1:8488/
+cert="$BP_DATA/web/$address/server.crt"
+printf 'GET /admin/ HTTP/1.0\r\nHost: %s\r\nConnection: close\r\n\r\n' "$address" |
+ openssl s_client -quiet -verify_return_error -verify_ip "$address" -CAfile "$cert" -connect "$address:8448" 2>/dev/null |
+ grep -q '^HTTP/1\.[01] 401 '

@@ -3,11 +3,23 @@ set -efu
 . /usr/lib/blazepiso/common
 # Listener bound to router loopback, accessed through the authenticated SSH tunnel.
 admin_key=$(cat "$BP_DATA/admin.key") || deny
-valid "$admin_key" '^[0-9a-f]{64}$' && [ "${REMOTE_ADDR:-}" = 127.0.0.1 ] && [ "${HTTP_AUTHORIZATION:-}" = "Bearer $admin_key" ] || deny
+if [ "${HTTPS:-}" = on ] && [ "${SERVER_PORT:-}" = 8448 ];then
+ [ "${REMOTE_USER:-}" = admin ] && [ "${CONTENT_TYPE:-}" = application/vnd.blazepiso.command ] || deny
+else
+ valid "$admin_key" '^[0-9a-f]{64}$' && [ "${REMOTE_ADDR:-}" = 127.0.0.1 ] && [ "${HTTP_AUTHORIZATION:-}" = "Bearer $admin_key" ] || deny
+fi
 read_post || deny
 IFS=' '; set -- $body
 full() { [ "$(cat "$BP_HOME/edition")" = Full ] || deny 'Full edition required'; }
 case "${1:-}" in
+ overview)
+   w=/overlay; [ -d "$w" ] || w=/
+   list=$(db 'SELECT id,mode FROM slot ORDER BY id') || deny
+   info=$(cat "$BP_HOME/edition"; cat /tmp/sysinfo/model 2>/dev/null || uname -m; uci -q get network.bpz.ipaddr; cut -d. -f1 /proc/uptime;
+     awk '/MemTotal:/{t=$2}/MemAvailable:/{a=$2}END{printf "%.0f of %.0f MiB\n",(t-a)/1024,t/1024}' /proc/meminfo;
+     df -Pk "$w" | awk 'END{printf "%.1f MiB free of %.1f MiB\n",$4/1024,$2/1024}';
+     printf '%s\n' "$list" | while IFS='|' read -r sid mode;do [ -n "$sid" ] || continue; state=offline; online "$sid" && state=online; printf '%s|%s|%s\n' "$sid" "$mode" "$state";done)
+   reply "$info";;
  summary) r=$(db 'SELECT seconds,cents FROM rate; SELECT count(*),coalesce(sum(cents),0) FROM receipt; SELECT owner,ip,max(0,until_at-unixepoch())+paused,paused FROM session ORDER BY until_at DESC LIMIT 128;') || deny; reply "$r";;
  rate) uint "${2:-}" 86400 && uint "${3:-}" 100000 || deny; db "UPDATE rate SET seconds=$2,cents=$3" || deny; reply Saved;;
  revoke) mac_ok "${2:-}" || deny; db "BEGIN IMMEDIATE; UPDATE session SET paused=0,until_at=0 WHERE owner='$2';UPDATE slot SET target=NULL WHERE owner='$2'; COMMIT;" || deny; reply Revoked;;

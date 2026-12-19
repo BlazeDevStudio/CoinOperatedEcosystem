@@ -1,0 +1,23 @@
+#!/bin/sh
+set -eu
+umask 077
+. /usr/lib/blazepiso/common
+address=$(uci -q get network.bpz.ipaddr)
+ip_ok "$address"
+base="$BP_DATA/web"
+mkdir -p "$base"
+# One credential for this installation. The installer can reveal it over pinned SSH.
+[ -s "$base/password" ] || { openssl rand -hex 16 > "$base/password.new"; mv "$base/password.new" "$base/password"; }
+hash=$(openssl passwd -6 -stdin < "$base/password")
+[ -n "$hash" ]
+printf '/admin:admin:%s\n/cgi-bin/manage:admin:%s\n' "$hash" "$hash" > "$base/realm.new"
+mv "$base/realm.new" "$base/realm"
+pair="$base/$address"
+if [ ! -s "$pair/server.crt" ] || [ ! -s "$pair/server.key" ];then
+ temp=$(mktemp -d "$base/.cert.XXXXXX");trap 'rm -rf "$temp"' EXIT
+ openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 730 -sha256 \
+   -subj "/CN=Blaze PisoWiFi" -addext "subjectAltName=IP:$address" -addext 'basicConstraints=critical,CA:FALSE' \
+   -keyout "$temp/server.key" -out "$temp/server.crt" 2>/dev/null
+ [ ! -e "$pair" ] || { echo 'Incomplete web certificate; repair the private certificate directory';exit 1; }
+ mv "$temp" "$pair"
+fi

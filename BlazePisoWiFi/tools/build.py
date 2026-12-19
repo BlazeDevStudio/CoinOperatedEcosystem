@@ -13,7 +13,7 @@ def package(edition, out):
         files[dest] = (ROOT/src).read_bytes().replace(b'\r\n', b'\n')
     for name in ("common","schema.sql"):
         add("payload/"+name, "core/"+name)
-    for name in ("gate","service","driver","backup","restore","bandwidth","configure-driver"):
+    for name in ("gate","service","driver","backup","restore","bandwidth","configure-driver","web-access","set-address","check-web"):
         add("payload/"+name,"openwrt/"+name)
     for name in ("uninstall.sh","probe.sh","install.sh"):
         add(name, "openwrt/"+name)
@@ -27,6 +27,13 @@ def package(edition, out):
         html=(ROOT/("portal/"+kind+".html")).read_text(encoding="utf-8").replace("<!--VOUCHER-->",'<section><h2>Voucher</h2><label>Code<input id="code"></label><button id="redeem">Redeem</button></section>' if full else '')
         html=html.replace("<!--FULL-->",'<section><h2>Reports and vouchers</h2><button data-action="daily">Daily sales</button><button data-action="history">Recent transactions</button><label>Voucher seconds<input id="duration" type="number" value="3600"></label><button data-form="voucher duration">Create voucher</button></section>' if full else '')
         html=html.replace("<!--PERCLIENT-->",'<label>Per client KiB/s<input type="number" min="0" id="clientrate" value="0"></label>' if full else "").replace(" PERCLIENTARG"," clientrate" if full else "")
+        if kind=="admin":
+            html=html.replace('<!--REPORTNAV-->','<a href="#reports">Sales &amp; vouchers</a>' if full else '')
+            html=html.replace('<section><h2>Reports and vouchers</h2>','<article id="reports" hidden><h1>Sales and vouchers</h1><section>').replace('Create voucher</button></section>','Create voucher</button></section></article>')
+            files["payload/admin/admin/index.html"]=html.encode()
+            add("payload/admin/station.css","portal/station.css")
+        else:
+            add("payload/customer/admin/index.html","portal/admin-redirect.html")
         files["payload/"+kind+"/index.html"]=html.encode()
     files["payload/edition"]=(edition+'\n').encode()
     add("payload/VERSION","VERSION")

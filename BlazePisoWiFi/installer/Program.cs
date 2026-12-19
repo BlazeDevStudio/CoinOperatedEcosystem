@@ -17,6 +17,7 @@ using System.Text.RegularExpressions;
 
 namespace Blaze {
  internal static class Deploy {
+  public const string Verification="set -e; test -f /etc/blazepiso/owned; nft list set inet blazepiso paid >/dev/null; sh /usr/lib/blazepiso/check-web; sqlite3 /etc/blazepiso/ledger.db 'PRAGMA quick_check' | grep -x ok; cat /usr/lib/blazepiso/edition; echo 'Portal, dashboard, ledger and firewall verified'";
   public static byte[] Overlay(string edition){
    if(edition!="Full"&&edition!="Lite")throw new ArgumentException("Select an edition");
    using(var ms=new MemoryStream(Transport.Asset("BlazePisoWiFi-"+edition+".zip")))
@@ -61,8 +62,8 @@ namespace Blaze {
    foreach(var a in Adapter.All().OrderByDescending(x=>x.Name.ToLower().Contains("usb")))adapters.Items.Add(a);
    if(adapters.Items.Count>0)adapters.SelectedIndex=0;
    RefreshPorts();foreach(var c in new[]{adapters,edition,modes,ports})c.DropDownStyle=ComboBoxStyle.DropDownList;
-   actions.Dock=DockStyle.Fill;grid.RowStyles.Add(new RowStyle(SizeType.Absolute,112));grid.Controls.Add(actions);
-   Button("Discover",Discover);Button("Connect",Connect);Button("Install / Update",Install);Button("Verify",Verify);Button("Dashboard",Dashboard);
+   actions.Dock=DockStyle.Fill;actions.AutoScroll=true;grid.RowStyles.Add(new RowStyle(SizeType.Absolute,126));grid.Controls.Add(actions);
+   Button("Discover",Discover);Button("Connect",Connect);Button("Install / Update",Install);Button("Verify",Verify);Button("Dashboard",Dashboard);Button("Web login",WebLogin);
    Button("Repair",Install);Button("Set slot",async ()=>{NeedRouter();string mode=new[]{"esp","serial","usb","gpio"}[modes.SelectedIndex];string spec=Mapping.Choose(mode,capabilities);Log(await Cmd("sh /usr/lib/blazepiso/configure-driver slot1 "+spec));});Button("Uninstall",Remove);Button("Backup",Backup);Button("Restore settings",Restore);Button("Flash ESP",Flash);Button("Refresh USB",()=>{RefreshPorts();return Task.FromResult(0);});
    var cancel=new Button{Text="Cancel",AutoSize=true};cancel.Click+=(s,e)=>{if(active!=null)active.Cancel();};actions.Controls.Add(cancel);
    var save=new Button{Text="Export log",AutoSize=true};save.Click+=(s,e)=>{using(var d=new SaveFileDialog{FileName="Blaze-install.log"})if(d.ShowDialog()==DialogResult.OK)File.WriteAllText(d.FileName,log.Text);};actions.Controls.Add(save);
@@ -101,7 +102,7 @@ namespace Blaze {
    Log(await Deploy.Install(route,pin,password.Text,edition.Text,CT));
    if(mode!="esp")Log(await Cmd("sh /usr/lib/blazepiso/configure-driver slot1 "+spec));
    await Verify();}
-  async Task Verify(){Log(await Cmd("set -e; test -s /etc/blazepiso/owned; nft list set inet blazepiso paid >/dev/null; wget -qO /dev/null http://127.0.0.1:8488/; wget -qO /dev/null http://$(uci get network.bpz.ipaddr):8088/; sqlite3 /etc/blazepiso/ledger.db 'PRAGMA quick_check'; cat /usr/lib/blazepiso/edition; echo 'Portal, dashboard, ledger and firewall verified'"));}
+  async Task Verify(){Log(await Cmd(Deploy.Verification));}
   async Task Remove(){NeedRouter();if(MessageBox.Show("Remove the product guest network and services from "+verifiedAddress+"? The ledger and keys will be retained.",Text,MessageBoxButtons.YesNo)!=DialogResult.Yes)return;Log(await Cmd("sh /usr/lib/blazepiso/uninstall.sh"));}
   async Task Dashboard(){NeedRouter();if(tunnel!=null)tunnel.Cancel();tunnel=new CancellationTokenSource();string token=await Cmd("cat /etc/blazepiso/admin.key");
    if(!Regex.IsMatch(token,"^[0-9a-f]{64}$"))throw new IOException("Invalid dashboard token");
@@ -109,21 +110,47 @@ namespace Blaze {
    var job=Transport.Ssh(route,pin,password.Text,"",null,tunnel.Token,"-N -L 127.0.0.1:"+port+":127.0.0.1:8488");string url="http://127.0.0.1:"+port+"/";
    for(int i=0;i<30;i++){if(job.IsCompleted){await job;throw new IOException("Tunnel closed");}try{using(var w=new WebClient())w.DownloadData(url);Process.Start(url+"#"+token);return;}catch(WebException){} await Task.Delay(150);}
    throw new IOException("Dashboard tunnel did not open");}
+  async Task WebLogin(){
+   NeedRouter();string address=await Cmd("uci -q get network.bpz.ipaddr");IPAddress guest;
+   if(!IPAddress.TryParse(address,out guest))throw new IOException("Guest address unavailable");
+   string pass=await Cmd("cat /etc/blazepiso/web/password");
+   if(!Regex.IsMatch(pass,"^[0-9a-f]{32}$"))throw new IOException("Web login unavailable");
+   string fp=await Cmd("openssl x509 -in /etc/blazepiso/web/"+guest+"/server.crt -noout -fingerprint -sha256");
+   using(var form=new Form{Text="Blaze web login",Size=new Size(560,365),StartPosition=FormStartPosition.CenterParent}){
+    var box=new FlowLayoutPanel{Dock=DockStyle.Fill,Padding=new Padding(15),FlowDirection=FlowDirection.TopDown,WrapContents=false};form.Controls.Add(box);
+    box.Controls.Add(new Label{AutoSize=true,Text="Guest network dashboard"});
+    box.Controls.Add(new TextBox{ReadOnly=true,Width=500,Text="https://"+guest+"/admin/"});
+    box.Controls.Add(new Label{AutoSize=true,Text="Username: admin"});
+    var field=new TextBox{ReadOnly=true,UseSystemPasswordChar=true,Text=pass,Width=380};box.Controls.Add(field);
+    var show=new CheckBox{Text="Show password",AutoSize=true};show.CheckedChanged+=(s,e)=>field.UseSystemPasswordChar=!show.Checked;box.Controls.Add(show);
+    box.Controls.Add(new Label{Width=510,Height=38,Text="Compare this certificate fingerprint on first sign-in from the guest network."});box.Controls.Add(new TextBox{ReadOnly=true,Width=500,Multiline=true,Height=52,Text=fp});
+    form.ShowDialog(this);field.Clear();
+   }
+  }
   async Task Backup(){NeedRouter();using(var d=new SaveFileDialog{FileName="Blaze-settings.tgz"}){if(d.ShowDialog()!=DialogResult.OK)return;
    string value=await Cmd("sh /usr/lib/blazepiso/backup");File.WriteAllBytes(d.FileName,Convert.FromBase64String(value));Log("Saved private controller settings. Keep this file protected.");}}
   async Task Restore(){NeedRouter();using(var d=new OpenFileDialog{Filter="Blaze settings|*.tgz"}){if(d.ShowDialog()!=DialogResult.OK)return;
    if(new FileInfo(d.FileName).Length>1048576)throw new IOException("Settings archive is too large");
    var data=File.ReadAllBytes(d.FileName);Log(await Cmd("sh /usr/lib/blazepiso/restore",data));}}
-  async Task Flash(){RefreshPortsIfNeeded();string port=ports.Text;if(!Regex.IsMatch(port,"^COM[0-9]+$"))throw new IOException("Select an ESP serial port.");
-   if(!Environment.Is64BitOperatingSystem)throw new IOException("The bundled flashing workflow requires 64-bit Windows.");
-   string tool=await GetFlashTool();string detected=await Transport.Run(tool,"--chip esp8266 --port "+port+" flash-id",null,CT);Log(detected);
-   if(!Regex.IsMatch(detected,@"4\s*MB",RegexOptions.IgnoreCase))throw new IOException("This firmware image requires a 4 MB ESP8266.");
-   if(MessageBox.Show("Replace ESP8266 firmware on "+port+" with the 4 MB lab build?",Text,MessageBoxButtons.YesNo)!=DialogResult.Yes)return;
-   string fw=Transport.FileAsset("BlazePisoWiFi-ESP8266-RemoteCS.bin");Log(await Transport.Run(tool,"--chip esp8266 --port "+port+" write-flash --flash-mode dio --flash-size 4MB 0x0 "+Transport.Quote(fw),null,CT));}
+  async Task Flash(){
+   RefreshPortsIfNeeded();string port=ports.Text;
+   await FlashBoard(port,null,CT,Log,()=>MessageBox.Show("Replace ESP8266 firmware on "+port+" with the 4 MB lab build?",Text,MessageBoxButtons.YesNo)==DialogResult.Yes);
+  }
+  internal static async Task FlashBoard(string port,string expectedMac,CancellationToken ct,Action<string> log,Func<bool> confirm){
+   if(!Regex.IsMatch(port,"^COM[0-9]+$"))throw new IOException("Select an ESP serial port.");
+   if(!Environment.Is64BitOperatingSystem)throw new IOException("Flashing requires 64-bit Windows.");
+   string tool=await GetFlashTool(ct);
+   string detected=await Transport.Run(tool,"--chip esp8266 --port "+port+" flash-id",null,ct);log(detected);
+   if(!Regex.IsMatch(detected,@"Detected flash size:\s*4\s*MB\b",RegexOptions.IgnoreCase))throw new IOException("This image requires a 4 MB ESP8266.");
+   if(expectedMac!=null && !Regex.IsMatch(detected,@"MAC:\s*"+Regex.Escape(expectedMac)+@"\b",RegexOptions.IgnoreCase))throw new IOException("Connected board identity changed.");
+   if(!confirm())throw new OperationCanceledException();
+   string fw=Transport.FileAsset("BlazePisoWiFi-ESP8266-RemoteCS.bin");
+   log(await Transport.Run(tool,"--chip esp8266 --port "+port+" write-flash --flash-mode dio --flash-size 4MB 0x0 "+Transport.Quote(fw),null,ct));
+  }
   void RefreshPortsIfNeeded(){if(ports.Items.Count==0)RefreshPorts();}
-  async Task<string> GetFlashTool(){string dir=Path.Combine(Transport.Temp,"esptool"),archive=Path.Combine(Transport.Temp,"esptool.zip");
+  static async Task<string> GetFlashTool(CancellationToken ct){string dir=Path.Combine(Transport.Temp,"esptool"),archive=Path.Combine(Transport.Temp,"esptool.zip");
    if(!Directory.Exists(dir)){Directory.CreateDirectory(Transport.Temp);ServicePointManager.SecurityProtocol=SecurityProtocolType.Tls12;
-    using(var web=new WebClient())using(CT.Register(web.CancelAsync)){await web.DownloadFileTaskAsync(new Uri("https://github.com/espressif/esptool/releases/download/v5.1.0/esptool-v5.1.0-windows-amd64.zip"),archive);}
+    using(var web=new WebClient())using(ct.Register(web.CancelAsync)){await web.DownloadFileTaskAsync(new Uri("https://github.com/espressif/esptool/releases/download/v5.1.0/esptool-v5.1.0-windows-amd64.zip"),archive);}
     using(var h=SHA256.Create())using(var f=File.OpenRead(archive)){if(BitConverter.ToString(h.ComputeHash(f)).Replace("-","").ToLowerInvariant()!="f68a8f7728adfc59cd60f9424928199e76eac66372c7bdc23898aa32753a437a")throw new IOException("esptool checksum mismatch");}
     ZipFile.ExtractToDirectory(archive,dir);}
    return Directory.GetFiles(dir,"esptool.exe",SearchOption.AllDirectories).Single();}
@@ -137,13 +164,17 @@ namespace Blaze {
    finally{try{if(Directory.Exists(Transport.Temp))Directory.Delete(Transport.Temp,true);}catch(IOException){}}
   }
   static async Task<int> Cli(string[] args){
-   if(args.Length!=5||!Console.IsInputRedirected)throw new ArgumentException("Usage with redirected password: --probe|--discover|--install AdapterIPv4 RouterIPv4 SHA256:fingerprint Lite|Full");
+   if(args.Length==3 && args[0]=="--flash" && Regex.IsMatch(args[2],@"^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$")){
+    await Window.FlashBoard(args[1],args[2],CancellationToken.None,Console.WriteLine,()=>true);return 0;
+   }
+   if(args.Length!=5||!Console.IsInputRedirected)throw new ArgumentException("Usage with redirected password: --probe|--verify|--discover|--install AdapterIPv4 RouterIPv4 SHA256:fingerprint Lite|Full");
    var a=Adapter.All().Single(x=>x.Local.ToString()==args[1]);var ip=IPAddress.Parse(args[2]);if(!a.Contains(ip))throw new IOException("Address outside adapter subnet");
    using(var r=new Route(a.Local,a.Index,ip)){
     if(args[0]=="--discover"){foreach(var host in await a.Find(CancellationToken.None))Console.WriteLine(host);return 0;}
     var pin=await Transport.Fingerprint(r,CancellationToken.None);if(pin!=args[3])throw new IOException("SSH fingerprint mismatch");
     string pass=Console.ReadLine();var info=await Deploy.Probe(r,pin,pass,CancellationToken.None);Console.WriteLine(info);string recommendation=Deploy.Recommend(info);
-    if(args[0]=="--probe")return 0;if(args[0]!="--install")throw new ArgumentException("Unknown command");
+    if(args[0]=="--probe")return 0;
+    if(args[0]=="--verify"){Console.WriteLine(await Transport.Ssh(r,pin,pass,Deploy.Verification,null,CancellationToken.None));return 0;}if(args[0]!="--install")throw new ArgumentException("Unknown command");
     Console.WriteLine(await Deploy.Install(r,pin,pass,args[4],CancellationToken.None));return 0;
    }
   }

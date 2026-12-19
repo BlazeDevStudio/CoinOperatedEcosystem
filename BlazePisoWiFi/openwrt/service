@@ -16,6 +16,7 @@ start_service() {
  start_instance gate "$lib/gate"
  start_instance portal /usr/sbin/uhttpd -f -h "$lib/customer" -x /cgi-bin -p "$address:8088" -E /index.html
  start_instance controllers /usr/sbin/uhttpd -f -h "$lib/controller" -x /cgi-bin -p "$address:4455"
+ start_instance webadmin /usr/sbin/uhttpd -f -h "$lib/secure" -x /cgi-bin -s "$address:8448" -C "/etc/blazepiso/web/$address/server.crt" -K "/etc/blazepiso/web/$address/server.key" -c /etc/blazepiso/web/realm -r "Blaze PisoWiFi"
  start_instance admin /usr/sbin/uhttpd -f -h "$lib/admin" -x /cgi-bin -p 127.0.0.1:8488
  for spec in /etc/blazepiso/drivers/*;do
   [ -f "$spec" ] || continue

@@ -6,7 +6,9 @@ Run BlazePisoWiFi-Installer.exe on 64-bit Windows 10 or 11. Select the USB Ether
 
 Choose the recommended edition or Lite and click **Install / Update**. The installer uses its embedded edition archive over SSH. Both editions use the same ledger and controller protocol. **Verify** checks the guest firewall, HTTP listeners and SQLite integrity. Click **Dashboard** and keep the installer open while using the SSH tunnel. **Export log** saves the installation log.
 
-This build creates a separate IPv4 guest bridge, subnet and open SSID named **Blaze PisoWiFi Lab** on an enabled radio. The customer page is served on port 8088 at the guest gateway. An unpaid HTTP request redirects there. A browser can open that address directly when an operating system omits its captive-portal prompt. The dashboard is served on router loopback through SSH on port 8488. OpenWrt management stays on its original network.
+Join **Blaze PisoWiFi Lab** and open [the customer portal](http://10.6.200.1/). Unpaid HTTP requests on this guest network open the captive page. Operators can open [the dashboard](https://10.6.200.1/admin/). Entering the guest address with `/admin` over HTTP opens the HTTPS sign-in page. In the connected Windows installer, click **Web login** to view the generated admin password and the SHA-256 fingerprint of the router certificate. Compare the fingerprint before trusting the self-signed certificate on first use. The username is `admin`.
+
+The installer prefers 10.6.200.1 and chooses an unused alternative subnet if necessary. **Web login** shows the installed address. OpenWrt management stays on its original network. To move an existing guest subnet, finish active sessions and coin windows, then run `sh /usr/lib/blazepiso/set-address 10.6.200.1` over the management SSH connection. Reconnect guest clients for a new DHCP lease and update each controller pairing to the new address.
 
 The required components are firewall4, nftables, a working routed upstream, an enabled AP-capable radio, SQLite 3.38 or newer, uhttpd and the OpenSSL command line. Missing installable dependencies come from the router's configured package feeds. The lab build refuses flow offloading. It installs portable shell and web assets. No router image or bootloader is written. Resource checks use free writable space plus an allowance for dependencies and the ledger. Flash size is estimated from the mapped MTD region or a detected backing device where available.
 
@@ -14,7 +16,7 @@ The required components are firewall4, nftables, a working routed upstream, an e
 
 Set seconds and centavos per coin (one accepted Coin In pulse) in the dashboard. **Open coin slot** reserves a slot for the guest's observed IP and MAC. The rate is fixed for that window. One burst produces one immutable receipt. Receipt insertion, sales recording and time credit share a SQLite transaction. A matching retry returns the same sequence. The kernel authorization set expires automatically and is refreshed by procd's gate service. Offline accounting uses the router clock. Correct the clock before taking payments.
 
-Full adds transaction history, daily sales, vouchers, multiple named slots and individual bandwidth limits. The dashboards report elapsed time in seconds. A bandwidth value of zero disables that limit. Bandwidth policing requires the corresponding nftables kernel support. The first lab transaction is a simulated ₱1 sale on the test router and remains visible in the ledger.
+Full adds transaction history, daily sales, vouchers, multiple named slots and individual bandwidth limits. A bandwidth value of zero disables that limit. Bandwidth policing requires the corresponding nftables kernel support. The test router retains receipts from simulated laboratory coins. Fresh installations start with an empty ledger.
 
 ## Controllers
 

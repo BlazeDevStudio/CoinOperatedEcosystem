@@ -65,14 +65,19 @@ fi
 mkdir "$staged"; cp -a payload/. "$staged/"
 chmod 755 "$staged/gate" "$staged/driver" "$staged"/*/cgi-bin/*
 chmod -R a+rX "$staged/customer" "$staged/admin" "$staged/controller"
+mkdir -p "$staged/secure/admin" "$staged/secure/cgi-bin"
+for file in index.html base.css customer.js;do ln "$staged/customer/$file" "$staged/secure/$file";done
+for file in admin.js station.css;do ln "$staged/admin/$file" "$staged/secure/$file";done
+ln "$staged/admin/index.html" "$staged/secure/admin/index.html"
+ln "$staged/customer/cgi-bin/api" "$staged/secure/cgi-bin/api"
+ln "$staged/admin/cgi-bin/manage" "$staged/secure/cgi-bin/manage"
 sqlite3 -bail "$state/ledger.db" < "$staged/schema.sql" >/dev/null
 [ -s "$state/admin.key" ] || openssl rand -hex 32 > "$state/admin.key"
 if [ ! -s "$state/keys/slot1" ];then openssl rand -hex 32 > "$state/keys/slot1";fi
 sqlite3 -bail "$state/ledger.db" "INSERT OR IGNORE INTO slot(id,mode) VALUES('slot1','esp')"
 if [ "$managed" = 0 ];then
  subnet=''
- for n in 73 87 119 146 198;do
-   candidate="172.23.$n.1"
+ for candidate in 10.6.200.1 172.23.73.1 172.23.87.1 172.23.119.1;do
    case "$(ip route get "$candidate" 2>/dev/null | head -1)" in *" via "*) ;; *) continue;; esac
    # Reject any nondefault route that already covers this address.
    if ip -4 route show match "$candidate/32" | grep -v '^default' | grep -q .;then continue;fi
@@ -141,16 +146,20 @@ fi
 if [ -d "$lib" ];then /etc/init.d/blazepiso stop; [ ! -d "$prior" ] || { echo 'Retained previous version requires repair';exit 1; };mv "$lib" "$prior";fi
 mv "$staged" "$lib"
 cp "$lib/service" /etc/init.d/blazepiso;chmod 755 /etc/init.d/blazepiso
+sh "$lib/web-access"
+uci set "firewall.bpz_web.dest_port=8088 8448"
+fw4 check
+uci commit firewall
+/etc/init.d/firewall reload
 touch "$state/owned"
 if [ "$managed" = 0 ];then
- /etc/init.d/firewall reload
  ubus call network reload >/dev/null
  /etc/init.d/dnsmasq restart
 fi
 /etc/init.d/blazepiso enable
 /etc/init.d/blazepiso restart
 for i in 1 2 3 4 5 6 7 8;do
- if nft list set inet blazepiso paid >/dev/null 2>&1 && wget -qO /dev/null http://127.0.0.1:8488/ && wget -qO /dev/null "http://$(uci -q get network.bpz.ipaddr):8088/";then
+ if sh "$lib/check-web";then
   rm -rf "$prior";echo "Verified $edition portal, admin and firewall";exit 0
  fi
  sleep 2

@@ -1,12 +1,41 @@
-const byId=id=>document.getElementById(id);
-if(location.hash){sessionStorage.setItem('blaze-admin',location.hash.slice(1));history.replaceState({},'',location.pathname)}
-async function act(action){
- try{const response=await fetch('/cgi-bin/manage',{method:'POST',headers:{Authorization:'Bearer '+(sessionStorage.getItem('blaze-admin')||'')},body:action,cache:'no-store'});
- const text=(await response.text()).trim();if(!response.ok)throw Error(text);
- if(action==='summary'){const [rates,totals,...rows]=text.split('\n');const [s,c]=rates.split('|');byId('seconds').value=s;byId('cents').value=c;const [n,v]=totals.split('|');byId('sales').textContent='₱'+(Number(v)/100).toFixed(2)+' · '+n+' transactions';byId('clients').textContent=rows.map(row=>{const [mac,ip,sec,paused]=row.split('|');return mac+'  '+ip+'  '+sec+' seconds'+(Number(paused)?' (paused)':'')}).join('\n')||'No purchased sessions';}
- else byId('result').textContent=text
- }catch(e){byId('result').textContent=e.message}
+const el=id=>document.getElementById(id);
+const cash=c=>'₱'+(Number(c)/100).toLocaleString('en-PH',{minimumFractionDigits:2,maximumFractionDigits:2});
+const duration=s=>Math.floor(s/60)+'m '+(s%60)+'s';
+const token=location.hash.slice(1);
+if(/^[0-9a-f]{64}$/.test(token)){sessionStorage.setItem('blaze-admin',token);history.replaceState({},'',location.pathname)}
+function selectPage(){
+ const id=location.hash.slice(1),current=document.querySelectorAll('article');
+ const show=[...current].some(x=>x.id===id)?id:'overview';
+ current.forEach(x=>x.hidden=x.id!==show);
+ document.querySelectorAll('nav a').forEach(a=>{if(a.hash==='#'+show)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current')});
+ el('result').textContent='';
 }
+async function command(body){
+ const headers={'Content-Type':'application/vnd.blazepiso.command'};
+ const key=sessionStorage.getItem('blaze-admin');if(location.protocol==='http:'&&key)headers.Authorization='Bearer '+key;
+ const res=await fetch('/cgi-bin/manage',{method:'POST',headers,body,cache:'no-store',credentials:'same-origin'});
+ const text=(await res.text()).trim();if(!res.ok)throw Error(text||'Sign-in required');return text;
+}
+async function refresh(){
+ const [summary,info]=await Promise.all([command('summary'),command('overview')]);
+ const [rate,total,...sessions]=summary.split('\n');const [sec,cents]=rate.split('|'),[count,sales]=total.split('|');
+ el('seconds').value=sec;el('cents').value=cents;el('current-rate').textContent=cash(cents)+' for '+duration(Number(sec));
+ el('sales').textContent=cash(sales);el('transactions').textContent=count+' transactions';
+ const parsed=sessions.filter(Boolean).map(x=>x.split('|'));el('paid').textContent=parsed.filter(x=>Number(x[2])>0&&Number(x[3])===0).length;
+ const rows=el('clients');rows.replaceChildren();for(const [mac,ip,s,p] of parsed){const tr=rows.insertRow();for(const v of [mac,ip,duration(Number(s)),Number(p)?'Paused':Number(s)?'Active':'Expired'])tr.insertCell().textContent=v}
+ if(!parsed.length){const cell=rows.insertRow().insertCell();cell.colSpan=4;cell.textContent='No purchased sessions'}
+ const [edition,model,gateway,up,memory,free,...slots]=info.split('\n');
+ el('edition').textContent='Blaze PisoWiFi · '+edition;el('model').textContent=el('device').textContent=model;el('gateway').textContent='http://'+gateway+'/';el('uptime').textContent=Math.floor(Number(up)/3600)+'h '+Math.floor(Number(up)%3600/60)+'m';el('memory').textContent=memory;el('disk').textContent=free;
+ el('online').textContent=slots.filter(s=>s.endsWith('|online')).length;el('configured').textContent=slots.filter(Boolean).length+' configured';el('slotlist').textContent=slots.map(s=>s.split('|').join('   ·   ')).join('\n')||'No controllers';
+}
+async function act(action){try{
+ let text=await command(action);
+ if(action==='daily')text=text.split('\n').filter(Boolean).map(s=>{const [date,n,c]=s.split('|');return date+'   '+n+' transactions   '+cash(c)}).join('\n')||'No sales yet';
+ if(action==='history')text=text.split('\n').filter(Boolean).map(s=>{const [date,id,p,c,t]=s.split('|');return date+'   '+id+'   '+p+' pulses   '+cash(c)+'   '+duration(Number(t))}).join('\n')||'No transactions yet';
+ el('result').textContent=text;
+ if(/^(rate |revoke |pair )/.test(action))await refresh();
+ }catch(e){el('result').textContent=e.message}}
 for(const b of document.querySelectorAll('[data-action]'))b.onclick=()=>act(b.dataset.action);
-for(const b of document.querySelectorAll('[data-form]'))b.onclick=()=>{const [action,...fields]=b.dataset.form.split(' ');act([action,...fields.map(k=>byId(k).value.trim())].join(' '))};
-act('summary');
+for(const b of document.querySelectorAll('[data-form]'))b.onclick=()=>{const [action,...args]=b.dataset.form.split(' ');act([action,...args.map(k=>el(k).value.trim())].join(' '))};
+el('refresh').onclick=()=>refresh().catch(e=>el('result').textContent=e.message);
+window.addEventListener('hashchange',selectPage);selectPage();el('refresh').click();

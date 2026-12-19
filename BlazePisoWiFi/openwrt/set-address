@@ -1,0 +1,26 @@
+#!/bin/sh
+set -eu
+. /usr/lib/blazepiso/common
+[ -f "$BP_DATA/owned" ] && [ "$(uci -q get network.bpz.device)" = "$(guest)" ] || exit 1
+new=${1:-}
+ip_ok "$new" && printf '%s\n' "$new" | awk -F. 'NF==4 && $4=="1" && ($1==10||($1==172&&$2>=16&&$2<=31)||($1==192&&$2==168)){for(i=1;i<=4;i++)if($i>255||($i ~ /^0[0-9]/))exit 1;ok=1} END{if(!ok)exit 1}' || { echo 'Choose a private IPv4 gateway ending in .1';exit 1; }
+old=$(uci -q get network.bpz.ipaddr);[ "$old" != "$new" ] || exit 0
+[ -z "$(uci changes)" ] || { echo 'Commit pending UCI changes before changing address';exit 1; }
+prefix=${new%.*}.0/24
+if { ip -4 route show match "$prefix"; ip -4 route show root "$prefix"; } | grep -v '^default' | grep -q .;then echo 'Guest subnet overlaps an existing route';exit 1;fi
+[ "$(db 'SELECT count(*) FROM session WHERE paused>0 OR until_at>unixepoch()')" = 0 ] || { echo 'A client still holds paid time. Keep the current address until the session ends.';exit 1; }
+[ -z "$(db 'SELECT id FROM slot WHERE target IS NOT NULL AND until_at>unixepoch() LIMIT 1')" ] || { echo 'A coin window is still open';exit 1; }
+backup="$BP_DATA/network-$(date +%s)-$$.conf"
+cp -p /etc/config/network "$backup"
+apply_net() { ubus call network reload >/dev/null; /etc/init.d/dnsmasq restart; /etc/init.d/firewall reload; /etc/init.d/blazepiso restart; }
+changed=1
+finish() { if [ "$changed" = 1 ];then uci -q revert network || true;cp -p "$backup" /etc/config/network;apply_net;fi; }
+trap finish EXIT
+uci set "network.bpz.ipaddr=$new";uci commit network
+sh "$BP_HOME/web-access"
+apply_net
+for i in 1 2 3 4 5 6 7 8;do
+ if sh "$BP_HOME/check-web";then changed=0;echo "Guest portal at http://$new/ and administration at https://$new/admin/";exit 0;fi
+ sleep 2
+done
+exit 1

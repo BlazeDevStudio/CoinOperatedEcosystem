@@ -36,3 +36,5 @@ echo "services=$(ls /etc/init.d | tr '\n' ' ')"
 echo "dependencies=$(for x in sqlite3 openssl uhttpd nft fw4 fw3 tc gpiomon gpioinfo ubus;do command -v "$x" >/dev/null && printf '%s ' "$x";done)"
 echo "ipv4=$(ip -4 -o addr show | awk '{print $2,$4}' | tr '\n' ';')"
 echo "flash_map=$(cat /proc/mtd 2>/dev/null | tr '\n' ';' || true)"
+
+echo "guest_address=$(uci -q get network.bpz.ipaddr || true)"
