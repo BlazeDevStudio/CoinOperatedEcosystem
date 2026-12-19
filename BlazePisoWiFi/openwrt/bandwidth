@@ -1,0 +1,25 @@
+#!/bin/sh
+# Rebuild the owned limiter table atomically after validating rate settings.
+set -eu
+. /usr/lib/blazepiso/common
+file=${1:-$BP_DATA/bandwidth}
+[ -s "$file" ] || exit 0
+read -r total client < "$file"
+for n in "$total" "$client";do [ "$n" = 0 ] || uint "$n" 1000000 || exit 1;done
+[ "$(cat "$BP_HOME/edition")" = Full ] || client=0
+iface=$(guest);valid "$iface" '^[a-zA-Z0-9_.-]{1,15}$' || exit 1
+rules=$(mktemp);trap 'rm -f "$rules"' EXIT
+{
+ if nft list table inet blazepiso_bw >/dev/null 2>&1;then echo 'delete table inet blazepiso_bw';fi
+ echo 'table inet blazepiso_bw { chain limits { type filter hook forward priority -4; policy accept;'
+ if [ "$total" != 0 ];then
+  echo "iifname \"$iface\" limit rate over $total kbytes/second drop"
+  echo "oifname \"$iface\" limit rate over $total kbytes/second drop"
+ fi
+ if [ "$client" != 0 ];then
+  echo "iifname \"$iface\" meter upload { ip saddr timeout 1m limit rate over $client kbytes/second } drop"
+  echo "oifname \"$iface\" meter download { ip daddr timeout 1m limit rate over $client kbytes/second } drop"
+ fi
+ printf '%s\n' '}' '}'
+} > "$rules"
+nft -c -f "$rules" && nft -f "$rules"

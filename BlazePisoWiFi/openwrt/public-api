@@ -1,0 +1,21 @@
+#!/bin/sh
+set -efu
+. /usr/lib/blazepiso/common
+identity || deny 'Connect to the guest network'
+read_post || deny
+IFS=' '; set -- $body
+case "${1:-}" in
+ status)
+   db "SELECT max(0,until_at-unixepoch())+paused,paused>0 FROM session WHERE owner='$mac' AND ip='$REMOTE_ADDR'; SELECT seconds,cents FROM rate; SELECT id,mode FROM slot ORDER BY id;" > /dev/null || deny
+   state=$(db "SELECT max(0,until_at-unixepoch())+paused,paused>0 FROM session WHERE owner='$mac' AND ip='$REMOTE_ADDR'") || deny
+   rate=$(db 'SELECT seconds,cents FROM rate') || deny
+   slots=$(db 'SELECT id FROM slot ORDER BY id') || deny
+   reply "$(printf '%s\n%s\n%s' "${state:-0|0}" "$rate" "$slots")";;
+ open) window=$(new_window "${2:-}" "$mac" "$REMOTE_ADDR") || deny; [ -n "$window" ] || deny 'Coin slot is busy'; reply 'Insert coin within 60 seconds';;
+ pause) db "UPDATE session SET paused=until_at-unixepoch(),until_at=0 WHERE owner='$mac' AND ip='$REMOTE_ADDR' AND until_at>unixepoch()" || deny; reply Paused;;
+ resume) db "UPDATE session SET until_at=unixepoch()+paused,paused=0 WHERE owner='$mac' AND ip='$REMOTE_ADDR' AND paused>0" || deny; reply Resumed;;
+ redeem) [ "$(cat "$BP_HOME/edition")" = Full ] && hex32 "${2:-}" || deny
+   grant=$(db "BEGIN IMMEDIATE; INSERT INTO session SELECT '$mac','$REMOTE_ADDR',unixepoch()+seconds,0 FROM voucher WHERE code='$2' AND used IS NULL ON CONFLICT(owner) DO UPDATE SET ip=excluded.ip,until_at=max(session.until_at,unixepoch())+session.paused+excluded.until_at-unixepoch(),paused=0; UPDATE voucher SET used='$mac' WHERE code='$2' AND used IS NULL; SELECT changes(); COMMIT;") || deny
+   [ "$grant" = 1 ] || deny 'Voucher unavailable'; reply Credited;;
+ *) deny;;
+esac

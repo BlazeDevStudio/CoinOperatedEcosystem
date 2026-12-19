@@ -1,0 +1,51 @@
+#!/bin/sh
+umask 077
+BP_HOME=${BP_HOME:-/usr/lib/blazepiso}
+BP_DATA=${BP_DATA:-/etc/blazepiso}
+DB="$BP_DATA/ledger.db"
+db() { printf '%s\n' '.bail on' '.timeout 5000' 'PRAGMA synchronous=FULL;' "$1" | sqlite3 -batch "$DB"; }
+random_hex() { openssl rand -hex 16; }
+valid() { case "$1" in *[![:print:]]*|'') return 1;; esac; printf '%s\n' "$1" | LC_ALL=C grep -Eq "$2"; }
+slot_id() { valid "$1" '^[A-Za-z0-9_-]{1,32}$'; }
+uint() { valid "$1" '^[1-9][0-9]{0,7}$' && [ "$1" -le "$2" ]; }
+hex16() { valid "$1" '^[a-f0-9]{16}$'; }
+hex32() { valid "$1" '^[a-f0-9]{32}$'; }
+mac_ok() { valid "$1" '^([0-9a-f]{2}:){5}[0-9a-f]{2}$'; }
+ip_ok() { valid "$1" '^([0-9]{1,3}\.){3}[0-9]{1,3}$'; }
+guest() { uci -q get blazepiso.main.guest; }
+identity() {
+ ip_ok "${REMOTE_ADDR:-}" || return 1
+ mac=$(ip neigh show "$REMOTE_ADDR" dev "$(guest)" | awk '{for(i=1;i<NF;i++)if($i=="lladdr"){print $(i+1);exit}}' | tr 'A-F' 'a-f')
+ mac_ok "$mac"
+}
+new_window() {
+ slot_id "$1" && mac_ok "$2" && ip_ok "$3" || return 1
+ token=$(random_hex); hex32 "$token" || return 1
+ db "BEGIN IMMEDIATE;
+ UPDATE slot SET target='$token',owner='$2',ip='$3',until_at=unixepoch()+60,
+ seconds=(SELECT seconds FROM rate), cents=(SELECT cents FROM rate)
+ WHERE id='$1' AND (target IS NULL OR until_at<=unixepoch());
+ SELECT target FROM slot WHERE id='$1' AND owner='$2' AND ip='$3' AND until_at>unixepoch(); COMMIT;"
+}
+commit_event() {
+ slot_id "$1" && hex16 "$2" && hex32 "$3" && uint "$4" 20 || return 1
+ case "${5:-}" in esp|gpio|serial|usb);;*) return 1;;esac
+ # Both the trigger and the immutable receipt use this transaction. Capture output
+ # before reporting success so even a failed COMMIT cannot produce an ACK.
+ result=$(db "BEGIN IMMEDIATE;
+ INSERT INTO receipt(slot,nonce,target,pulses,owner,ip,seconds,cents,stamp)
+ SELECT slot,'$2',target,$4,owner,ip,seconds*$4,cents*$4,unixepoch()
+ FROM coin_window WHERE slot='$1' AND target='$3' AND mode='$5'
+ AND NOT EXISTS(SELECT 1 FROM receipt WHERE slot='$1' AND nonce='$2');
+ SELECT seq FROM receipt WHERE slot='$1' AND nonce='$2' AND target='$3' AND pulses=$4;
+ COMMIT;") || return 1
+ [ -n "$result" ] || return 1
+ printf '%s\n' "$result"
+}
+read_post() {
+ [ "${REQUEST_METHOD:-}" = POST ] && uint "${CONTENT_LENGTH:-0}" 512 || return 1
+ body=$(dd bs=1 count="$CONTENT_LENGTH" 2>/dev/null)
+ [ "${#body}" = "$CONTENT_LENGTH" ]
+}
+reply() { printf 'Content-Type: text/plain\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\n\r\n%s\n' "$1"; exit 0; }
+deny() { printf 'Status: 403 Forbidden\r\nContent-Type: text/plain\r\nCache-Control: no-store\r\n\r\n%s\n' "${1:-Request denied}"; exit 0; }

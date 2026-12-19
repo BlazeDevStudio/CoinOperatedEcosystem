@@ -1,0 +1,48 @@
+#!/bin/sh
+set -efu
+. /usr/lib/blazepiso/common
+spec=$1; id=${spec##*/}; slot_id "$id" || exit 1
+# Root-owned file: one line of fixed fields, never sourced as shell code.
+read -r mode device rate edge inhibit polarity debounce group < "$spec"
+case "$mode" in
+ serial|usb)
+  case "$device" in /dev/ttyUSB[0-9]*|/dev/ttyACM[0-9]*|/dev/ttyS[0-9]*|/dev/ttyAMA[0-9]*) ;; *) exit 1;; esac
+  valid "$device" '^/dev/tty(USB|ACM|S|AMA)[0-9]+$' || exit 1
+  name=${device##*/}; grep -wq "$name" /sys/class/tty/console/active && exit 1
+  grep -Eq "(console=$name[, ]|^$name::)" /proc/cmdline /etc/inittab && exit 1
+  case "$rate" in 9600|19200|38400|57600|115200);; *) exit 1;;esac
+  [ -c "$device" ] || exit 1
+  stty -F "$device" "$rate" raw -echo || exit 1
+  exec 3<>"$device"
+  while IFS=' ' read -r op nonce target count <&3;do
+   case "$op" in
+   POLL) win=$(db "SELECT target FROM slot WHERE id='$id' AND until_at>unixepoch()+3");printf 'WINDOW %s\n' "${win:--}" >&3;;
+   COIN) seq=$(commit_event "$id" "$nonce" "$target" "$count" "$mode") || { printf 'PENDING\n' >&3;continue; };printf 'ACK %s %s %s %s\n' "$nonce" "$target" "$count" "$seq" >&3;;
+   esac
+  done;;
+ gpio)
+  # libgpiod 1.x only. A released enable line must inhibit by hardware pull resistor.
+  valid "$device" '^gpiochip[0-9]+$' && valid "$rate" '^[0-9]{1,3}$' && valid "$inhibit" '^[0-9]{1,3}$' && [ "$rate" != "$inhibit" ] || exit 1
+  case "$edge" in rising|falling);;*) exit 1;;esac
+  case "$polarity" in 0|1);;*) exit 1;;esac
+  uint "$debounce" 500 && uint "$group" 2000 && [ "$group" -gt "$debounce" ] || exit 1
+  gpiomon --version | grep -q ' v1\.' || exit 1
+  for line in "$rate" "$inhibit";do gpioinfo "$device" | grep -Eq "line[ ]+$line:.*unused" || exit 1;done
+  pending="$BP_DATA/drivers/.$id.pending"
+  settle() { read -r n t p < "$pending"; commit_event "$id" "$n" "$t" "$p" gpio >/dev/null && rm -f "$pending"; }
+  while :;do
+   if [ -f "$pending" ];then settle || exit 1;fi
+   target=$(db "SELECT target FROM slot WHERE id='$id' AND until_at>=unixepoch()+7");hex32 "$target" || { sleep 1;continue; }
+   buf=$(mktemp /tmp/blazepiso-edges.XXXXXX)
+   # Observe before enabling. Bound both acquisition and relay hold to four seconds.
+   timeout 5 gpiomon "--$edge-edge" --format='%s %n' "$device" "$rate" > "$buf" & monitor=$!
+   sleep 1; kill -0 "$monitor" || exit 1
+   gpioset --mode=time --sec=4 "$device" "$inhibit=$polarity" || exit 1
+   wait "$monitor" || [ "$?" = 124 ] || exit 1
+   count=$(awk -v d="$debounce" -v g="$group" 'NR==1{first=$1} {ms=($1-first)*1000+$2/1000000;if(n==0||ms-last>=d){if(n && ms-last>g)bad=1;n++;last=ms}}END{if(bad||n>20)exit 1;print n+0}' "$buf") || { echo 'Ambiguous GPIO pulse group; inspect edge capture' >&2;exit 1; }
+   rm -f "$buf"; [ "$count" -gt 0 ] || continue
+   nonce=$(random_hex | cut -c1-16);hex16 "$nonce" || exit 1
+   printf '%s %s %s\n' "$nonce" "$target" "$count" > "$pending.new";sync;mv "$pending.new" "$pending";sync
+  done;;
+ *) exit 1;;
+esac

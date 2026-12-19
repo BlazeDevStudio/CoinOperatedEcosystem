@@ -1,0 +1,22 @@
+#!/bin/sh
+set -efu
+. /usr/lib/blazepiso/common
+read_post || deny
+IFS=' '; set -- $body
+[ "$#" = 6 ] || deny
+action=$1; id=$2; nonce=$3; target=$4; pulses=$5; signature=$6
+slot_id "$id" && hex16 "$nonce" && valid "$signature" '^[0-9A-F]{64}$' || deny
+key=$(cat "$BP_DATA/keys/$id") || deny
+valid "$key" '^[0-9a-f]{64}$' || deny
+mac_hex() { printf '%s' "$1" | openssl dgst -sha256 -mac HMAC -macopt "hexkey:$key" | awk '{print toupper($NF)}'; }
+request="BP1 $action $id $nonce $target $pulses"
+[ "$(mac_hex "$request")" = "$signature" ] || deny
+case "$action" in
+ POLL) [ "$target $pulses" = '- 0' ] || deny
+   result=$(db "SELECT target FROM slot WHERE id='$id' AND mode='esp' AND until_at>unixepoch()+6") || deny
+   result=${result:--};;
+ COIN) result=$(commit_event "$id" "$nonce" "$target" "$pulses" esp) || deny 'Event pending reconciliation';;
+ *) deny;;
+esac
+receipt="BP1R $action $id $nonce $target $pulses $result"
+reply "$result $(mac_hex "$receipt")"

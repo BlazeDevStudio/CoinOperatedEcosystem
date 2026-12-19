@@ -1,0 +1,62 @@
+"""Build both router profiles, then optionally compile the firmware and Windows installer."""
+from pathlib import Path
+import argparse, hashlib, io, os, shutil, subprocess, tarfile, tempfile, zipfile
+
+ROOT = Path(__file__).resolve().parents[1]
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+def package(edition, out):
+    files = {}
+    def add(dest, src):
+        files[dest] = (ROOT/src).read_bytes().replace(b'\r\n', b'\n')
+    for name in ("common","schema.sql"):
+        add("payload/"+name, "core/"+name)
+    for name in ("gate","service","driver","backup","restore","bandwidth","configure-driver"):
+        add("payload/"+name,"openwrt/"+name)
+    for name in ("uninstall.sh","probe.sh","install.sh"):
+        add(name, "openwrt/"+name)
+    add("payload/uninstall.sh","openwrt/uninstall.sh")
+    for area,script,endpoint in (("customer","public-api","api"),("admin","admin-api","manage"),("controller","controller-api","event")):
+        add("payload/"+area+"/cgi-bin/"+endpoint,"openwrt/"+script)
+    full = edition=="Full"
+    for kind in ("customer","admin"):
+        add("payload/"+kind+"/base.css","portal/base.css")
+        add("payload/"+kind+"/"+kind+".js","portal/"+kind+".js")
+        html=(ROOT/("portal/"+kind+".html")).read_text(encoding="utf-8").replace("<!--VOUCHER-->",'<section><h2>Voucher</h2><label>Code<input id="code"></label><button id="redeem">Redeem</button></section>' if full else '')
+        html=html.replace("<!--FULL-->",'<section><h2>Reports and vouchers</h2><button data-action="daily">Daily sales</button><button data-action="history">Recent transactions</button><label>Voucher seconds<input id="duration" type="number" value="3600"></label><button data-form="voucher duration">Create voucher</button></section>' if full else '')
+        html=html.replace("<!--PERCLIENT-->",'<label>Per client KiB/s<input type="number" min="0" id="clientrate" value="0"></label>' if full else "").replace(" PERCLIENTARG"," clientrate" if full else "")
+        files["payload/"+kind+"/index.html"]=html.encode()
+    files["payload/edition"]=(edition+'\n').encode()
+    add("payload/VERSION","VERSION")
+    add("LICENSE","LICENSE")
+    files["MANIFEST.sha256"]=''.join(digest(v)+'  '+k+'\n' for k,v in sorted(files.items())).encode()
+    buffer=io.BytesIO()
+    with tarfile.open(fileobj=buffer,mode="w:gz") as archive:
+        for name,data in files.items():
+            info=tarfile.TarInfo(name);info.size=len(data);info.mode=0o755 if '/cgi-bin/' in name or name.endswith('.sh') or name.split('/')[-1] in ('driver','gate','service') else 0o644
+            archive.addfile(info,io.BytesIO(data))
+    with zipfile.ZipFile(out/f'BlazePisoWiFi-{edition}.zip','w') as z:
+        z.writestr('overlay.tar.gz',buffer.getvalue());z.writestr('MANIFEST.sha256',files['MANIFEST.sha256'])
+    return buffer.getvalue()
+
+def main():
+    p=argparse.ArgumentParser()
+    p.add_argument('--out',type=Path,required=True)
+    p.add_argument('--firmware',type=Path,help='Prebuilt RemoteCS .bin; otherwise build with arduino-cli')
+    p.add_argument('--packages-only',action='store_true')
+    p.add_argument('--plink',type=Path,default=Path('C:/Program Files/PuTTY/plink.exe'))
+    args=p.parse_args();out=args.out.resolve();out.mkdir(parents=True,exist_ok=True)
+    for edition in ('Lite','Full'):package(edition,out)
+    if args.packages_only:return
+    firmware=out/'BlazePisoWiFi-ESP8266-RemoteCS.bin'
+    if args.firmware:shutil.copyfile(args.firmware,firmware)
+    else:
+        with tempfile.TemporaryDirectory() as build:
+            subprocess.run(['arduino-cli','compile','--fqbn','esp8266:esp8266:nodemcuv2:eesz=4M1M','--output-dir',build,str(ROOT/'controller/RemoteCS')],check=True)
+            shutil.copyfile(Path(build)/'RemoteCS.ino.bin',firmware)
+    csc=Path(os.environ['WINDIR'])/'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
+    resources={name:out/name for name in ['BlazePisoWiFi-Lite.zip','BlazePisoWiFi-Full.zip',firmware.name]}
+    resources.update({'plink.exe':args.plink,'PuTTY-LICENCE':args.plink.parent/'LICENCE','probe.sh':ROOT/'openwrt/probe.sh'})
+    subprocess.run([str(csc),'/nologo','/target:winexe','/platform:anycpu','/optimize+','/reference:System.Windows.Forms.dll','/reference:System.Drawing.dll','/reference:System.IO.Compression.dll','/reference:System.IO.Compression.FileSystem.dll','/out:'+str(out/'BlazePisoWiFi-Installer.exe')]+['/resource:'+str(path)+','+name for name,path in resources.items()]+[str(f) for f in sorted((ROOT/'installer').glob('*.cs'))],check=True)
+if __name__=='__main__':main()

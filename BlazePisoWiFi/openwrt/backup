@@ -1,0 +1,13 @@
+#!/bin/sh
+set -eu
+. /usr/lib/blazepiso/common
+d=$(mktemp -d /tmp/blazepiso-backup.XXXXXX);trap 'rm -rf "$d"' EXIT
+db 'SELECT seconds,cents FROM rate' > "$d/rate"
+db 'SELECT id,mode FROM slot ORDER BY id' > "$d/slots"
+cp -a "$BP_DATA/keys" "$d/"
+[ ! -e "$BP_DATA/bandwidth" ] || cp "$BP_DATA/bandwidth" "$d/"
+# Do not clone or reset unsettled hardware evidence.
+mkdir "$d/drivers"
+for spec in "$BP_DATA"/drivers/*;do [ ! -f "$spec" ] || cp "$spec" "$d/drivers/";done
+tar czf "$d/settings.tgz" -C "$d" rate slots keys drivers $(test ! -e "$d/bandwidth" || echo bandwidth)
+openssl base64 -in "$d/settings.tgz"

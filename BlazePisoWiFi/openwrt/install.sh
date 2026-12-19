@@ -1,0 +1,158 @@
+#!/bin/sh
+set -eu
+umask 077
+cd "$(dirname "$0")"
+edition=$(cat payload/edition)
+case "$edition" in Lite|Full);; *) exit 1;;esac
+[ -f /etc/openwrt_release ] && [ "$(id -u)" = 0 ] || exit 1
+command -v fw4 >/dev/null && command -v nft >/dev/null || { echo 'Requires firewall4 and nftables'; exit 1; }
+for key in flow_offloading flow_offloading_hw;do [ "$(uci -q get firewall.@defaults[0].$key || echo 0)" = 0 ] || { echo 'Guest accounting requires routed traffic without flow offload'; exit 1; };done
+for path in etc/config/network etc/config/firewall etc/config/dhcp;do [ -f "/$path" ] || exit 1;done
+state=/etc/blazepiso
+lib=/usr/lib/blazepiso
+staged=/usr/lib/blazepiso.next
+prior=/usr/lib/blazepiso.previous
+mkdir /tmp/blazepiso-install.lock || { echo 'Another installation is active'; exit 1; }
+rollback=0
+finish() {
+ rc=$?
+ if [ "$rc" != 0 ] && [ "$rollback" = 1 ];then
+  for cfg in firewall network dhcp wireless;do uci -q revert "$cfg" || true;done
+  tar -xzf "$backup" -C /
+  [ ! -x /etc/init.d/blazepiso ] || { /etc/init.d/blazepiso disable; /etc/init.d/blazepiso stop; }
+  rm -f /etc/config/blazepiso /etc/init.d/blazepiso /etc/blazepiso/owned
+  rm -rf /usr/lib/blazepiso
+  ubus call network reload >/dev/null; /etc/init.d/firewall reload; /etc/init.d/dnsmasq restart
+ fi
+ if [ "$rc" != 0 ] && [ -d /usr/lib/blazepiso.previous ];then
+  rm -rf /usr/lib/blazepiso
+  mv /usr/lib/blazepiso.previous /usr/lib/blazepiso
+  cp /usr/lib/blazepiso/service /etc/init.d/blazepiso
+  chmod 755 /etc/init.d/blazepiso; /etc/init.d/blazepiso restart
+ fi
+ [ ! -d /usr/lib/blazepiso.next ] || rm -rf /usr/lib/blazepiso.next
+ rmdir /tmp/blazepiso-install.lock
+}
+trap finish EXIT
+w=/overlay; [ -d "$w" ] || w=/
+required=$(du -sk payload | awk '{print $1}')
+[ ! -e "$lib" ] || required=$((required+$(du -sk "$lib" | awk '{print $1}')))
+for name in openssl sqlite3 uhttpd;do command -v "$name" >/dev/null || required=$((required+3072));done
+required=$((required+1024))
+[ "$(df -Pk "$w" | awk 'END{print $4}')" -ge "$required" ] || { echo "Need $required KiB free including dependency and ledger reserve"; exit 1; }
+[ -z "$(uci changes)" ] || { echo 'Save existing uncommitted UCI changes first'; exit 1; }
+managed=0; [ ! -f "$state/owned" ] || managed=1
+if [ "$managed" = 0 ];then
+ for path in "$lib" /etc/init.d/blazepiso /etc/config/blazepiso "$staged" "$prior";do [ ! -e "$path" ] || { echo "Existing unmanaged path $path"; exit 1; };done
+ for section in network.bpz network.bpzdev wireless.bpz dhcp.bpz firewall.bpz firewall.bpz_dns firewall.bpz_dhcp firewall.bpz_web firewall.bpz_guard firewall.bpz_event firewall.bpz_paid;do
+  if uci -q get "$section" >/dev/null;then echo "Existing unmanaged section $section";exit 1;fi
+ done
+fi
+mkdir -p "$state/keys" "$state/drivers"
+chmod 700 "$state" "$state/keys" "$state/drivers"
+backup="$state/backup-$(date +%s)-$$.tgz"
+tar -czf "$backup" -C / etc/config/network etc/config/dhcp etc/config/firewall $(test ! -e /etc/config/wireless || echo etc/config/wireless)
+echo "Configuration backup $backup"
+packages=''
+command -v sqlite3 >/dev/null || packages="$packages sqlite3-cli"
+command -v openssl >/dev/null || packages="$packages openssl-util"
+command -v uhttpd >/dev/null || packages="$packages uhttpd"
+if [ -n "$packages" ];then
+ if command -v apk >/dev/null;then apk update && apk add $packages;else opkg update && opkg install $packages;fi
+fi
+[ "$(sqlite3 :memory: 'SELECT unixepoch()>0')" = 1 ] || { echo 'SQLite 3.38 or newer required'; exit 1; }
+[ ! -e "$staged" ] || { echo 'Prior staging directory exists, inspect it before retrying'; exit 1; }
+mkdir "$staged"; cp -a payload/. "$staged/"
+chmod 755 "$staged/gate" "$staged/driver" "$staged"/*/cgi-bin/*
+chmod -R a+rX "$staged/customer" "$staged/admin" "$staged/controller"
+sqlite3 -bail "$state/ledger.db" < "$staged/schema.sql" >/dev/null
+[ -s "$state/admin.key" ] || openssl rand -hex 32 > "$state/admin.key"
+if [ ! -s "$state/keys/slot1" ];then openssl rand -hex 32 > "$state/keys/slot1";fi
+sqlite3 -bail "$state/ledger.db" "INSERT OR IGNORE INTO slot(id,mode) VALUES('slot1','esp')"
+if [ "$managed" = 0 ];then
+ subnet=''
+ for n in 73 87 119 146 198;do
+   candidate="172.23.$n.1"
+   case "$(ip route get "$candidate" 2>/dev/null | head -1)" in *" via "*) ;; *) continue;; esac
+   # Reject any nondefault route that already covers this address.
+   if ip -4 route show match "$candidate/32" | grep -v '^default' | grep -q .;then continue;fi
+   subnet="$candidate";break
+ done
+ [ -n "$subnet" ] || { echo 'No unused guest subnet';exit 1; }
+ radio=${1:-auto}
+ if [ "$radio" = auto ];then
+  radio=$(uci show wireless | sed -n 's/^wireless\.\([a-zA-Z0-9_]*\)=wifi-device$/\1/p' | while read -r r;do [ "$(uci -q get wireless.$r.disabled || echo 0)" != 1 ] && { echo "$r";break; };done)
+ fi
+ [ -n "$radio" ] && [ "$(uci -q get "wireless.$radio")" = wifi-device ] || { echo 'A configured guest-capable radio is required'; exit 1; }
+ upstream=$(ip -4 route show default | awk 'NR==1{for(i=1;i<NF;i++)if($i=="dev"){print $(i+1);exit}}')
+ case "$upstream" in ''|*[!a-zA-Z0-9._-]*) echo 'Select a working upstream first';exit 1;;esac
+ ip link show br-blazeguest >/dev/null 2>&1 && { echo 'Guest bridge name already used';exit 1; }
+ rollback=1
+ cat > /etc/config/blazepiso <<CFG
+config main 'main'
+ option guest 'br-blazeguest'
+ option upstream '$upstream'
+CFG
+ uci batch <<CFG
+set network.bpzdev=device
+set network.bpzdev.name='br-blazeguest'
+set network.bpzdev.type='bridge'
+set network.bpzdev.bridge_empty='1'
+set network.bpz=interface
+set network.bpz.device='br-blazeguest'
+set network.bpz.proto='static'
+set network.bpz.ipaddr='$subnet'
+set network.bpz.netmask='255.255.255.0'
+set dhcp.bpz=dhcp
+set dhcp.bpz.interface='bpz'
+set dhcp.bpz.start='50'
+set dhcp.bpz.limit='150'
+set dhcp.bpz.leasetime='1h'
+set firewall.bpz=zone
+set firewall.bpz.name='bpz'
+add_list firewall.bpz.network='bpz'
+set firewall.bpz.input='REJECT'
+set firewall.bpz.output='ACCEPT'
+set firewall.bpz.forward='REJECT'
+set wireless.bpz=wifi-iface
+set wireless.bpz.device='$radio'
+set wireless.bpz.mode='ap'
+set wireless.bpz.network='bpz'
+set wireless.bpz.ssid='Blaze PisoWiFi Lab'
+set wireless.bpz.encryption='none'
+set wireless.bpz.isolate='1'
+CFG
+ for spec in 'dns 53 tcp udp' 'dhcp 67 udp' 'web 8088 tcp' 'event 4455 tcp';do
+  set -- $spec; s="firewall.bpz_$1";port=$2;shift 2
+  uci set "$s=rule";uci set "$s.src=bpz";uci set "$s.dest_port=$port";uci set "$s.proto=$*";uci set "$s.target=ACCEPT"
+ done
+ uci set firewall.bpz_paid=rule;uci set firewall.bpz_paid.src=bpz;uci set 'firewall.bpz_paid.dest=*'
+ uci set firewall.bpz_paid.proto=all;uci set firewall.bpz_paid.family=ipv4;uci set firewall.bpz_paid.mark='0x00400000/0x00400000';uci set firewall.bpz_paid.target=ACCEPT
+ # Set the deny-by-default firewall before enabling the new SSID.
+ uci set firewall.bpz_guard=include
+ uci set firewall.bpz_guard.type=nftables
+ uci set firewall.bpz_guard.path='/etc/blazepiso/forward-guard.nft'
+ uci set firewall.bpz_guard.position=chain-pre
+ uci set firewall.bpz_guard.chain=forward
+ printf '%s\n' 'iifname "br-blazeguest" meta mark & 0x00400000 == 0 drop' > "$state/forward-guard.nft"
+ fw4 check
+ for cfg in firewall network wireless dhcp;do uci commit "$cfg";done
+fi
+if [ -d "$lib" ];then /etc/init.d/blazepiso stop; [ ! -d "$prior" ] || { echo 'Retained previous version requires repair';exit 1; };mv "$lib" "$prior";fi
+mv "$staged" "$lib"
+cp "$lib/service" /etc/init.d/blazepiso;chmod 755 /etc/init.d/blazepiso
+touch "$state/owned"
+if [ "$managed" = 0 ];then
+ /etc/init.d/firewall reload
+ ubus call network reload >/dev/null
+ /etc/init.d/dnsmasq restart
+fi
+/etc/init.d/blazepiso enable
+/etc/init.d/blazepiso restart
+for i in 1 2 3 4 5 6 7 8;do
+ if nft list set inet blazepiso paid >/dev/null 2>&1 && wget -qO /dev/null http://127.0.0.1:8488/ && wget -qO /dev/null "http://$(uci -q get network.bpz.ipaddr):8088/";then
+  rm -rf "$prior";echo "Verified $edition portal, admin and firewall";exit 0
+ fi
+ sleep 2
+done
+echo 'Service verification failed. Run repair or uninstall.' >&2;exit 1

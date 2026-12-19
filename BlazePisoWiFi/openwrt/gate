@@ -1,0 +1,44 @@
+#!/bin/sh
+set -eu
+. /usr/lib/blazepiso/common
+iface=$(guest); valid "$iface" '^[a-zA-Z0-9_.-]{1,15}$' || exit 1
+uplink=$(uci -q get blazepiso.main.upstream); valid "$uplink" '^[a-zA-Z0-9_.-]{1,15}$' || exit 1
+replace=''
+nft list table inet blazepiso >/dev/null 2>&1 && replace='delete table inet blazepiso'
+# Atomic table replacement derived from recovered blazepwifi-core setup_nft.
+# A separate fw4 allow rule requires this mark. If this table is absent,
+# the dedicated guest zone still has a default-reject forward policy.
+nft -f - <<NFT
+$replace
+table inet blazepiso {
+ set paid { type ipv4_addr . ether_addr; flags timeout; }
+ chain captive {
+  type nat hook prerouting priority -105; policy accept;
+  iifname "$iface" ip saddr . ether saddr @paid return
+  iifname "$iface" tcp dport 80 redirect to :8088
+ }
+ chain gate {
+  type filter hook forward priority -5; policy accept;
+  iifname "$iface" oifname != "$uplink" drop
+  iifname "$iface" ip daddr { 0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16, 224.0.0.0/4 } drop
+  iifname "$iface" ip saddr . ether saddr @paid meta mark set meta mark | 0x00400000 accept
+  iifname "$iface" drop
+ }
+ chain guest_nat {
+  type nat hook postrouting priority 99; policy accept;
+  iifname "$iface" oifname "$uplink" masquerade
+ }
+}
+NFT
+trap 'nft flush set inet blazepiso paid; exit' TERM INT
+while :; do
+ auth=$(db "SELECT ip,owner,min(5,until_at-unixepoch()) FROM session WHERE until_at>unixepoch() AND paused=0") || exit 1
+ { echo 'flush set inet blazepiso paid'
+   printf '%s\n' "$auth" | while IFS='|' read -r ip mac ttl;do
+    [ -n "$ip" ] || continue
+    ip_ok "$ip" && mac_ok "$mac" && uint "$ttl" 5 || exit 1
+    echo "add element inet blazepiso paid { $ip . $mac timeout ${ttl}s }"
+   done
+ } | nft -f - || exit 1
+ sleep 2
+done

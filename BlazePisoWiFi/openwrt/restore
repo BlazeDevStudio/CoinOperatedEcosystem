@@ -1,0 +1,32 @@
+#!/bin/sh
+set -eu
+. /usr/lib/blazepiso/common
+d=$(mktemp -d /tmp/blazepiso-restore.XXXXXX);trap 'rm -rf "$d"' EXIT
+cat > "$d/input.tgz"; [ "$(wc -c < "$d/input.tgz")" -le 1048576 ]
+# Read named members to stdout. Never extract arbitrary archive paths or links.
+tar -xOzf "$d/input.tgz" rate > "$d/rate"
+IFS='|' read -r sec cents < "$d/rate";uint "$sec" 86400 && uint "$cents" 100000
+tar -xOzf "$d/input.tgz" slots > "$d/slots"
+mkdir "$d/keys"
+while IFS='|' read -r id mode;do
+ slot_id "$id" || exit 1
+ case "$mode" in esp)
+  k=$(tar -xOzf "$d/input.tgz" "keys/$id");valid "$k" '^[a-f0-9]{64}$' || exit 1
+  if [ -f "$BP_DATA/keys/$id" ] && [ "$(cat "$BP_DATA/keys/$id")" != "$k" ];then echo 'Pairing key mismatch; reconcile the controller first';exit 1;fi
+  printf '%s\n' "$k" > "$d/keys/$id";;
+ serial|usb|gpio) tar -xOzf "$d/input.tgz" "drivers/$id" > "$d/spec";cmp -s "$d/spec" "$BP_DATA/drivers/$id" || { echo 'Configure local hardware mapping on this router before restore';exit 1; };;
+ *) exit 1;;esac
+ [ "$(cat "$BP_HOME/edition")" = Full ] || [ "$id" = slot1 ] || exit 1
+ printf "INSERT INTO slot(id,mode) VALUES('%s','%s') ON CONFLICT(id) DO UPDATE SET mode=excluded.mode;\n" "$id" "$mode" >> "$d/sql"
+done < "$d/slots"
+[ -s "$d/sql" ] || exit 1
+for key in "$d"/keys/*;do [ ! -f "$key" ] || cp "$key" "$BP_DATA/keys/";done
+db "BEGIN IMMEDIATE; UPDATE rate SET seconds=$sec,cents=$cents; $(cat "$d/sql") COMMIT;"
+if tar -xOzf "$d/input.tgz" bandwidth > "$d/bandwidth" 2>/dev/null;then
+ read -r total per < "$d/bandwidth"
+ for n in "$total" "$per";do [ "$n" = 0 ] || uint "$n" 1000000 || exit 1;done
+ [ "$(cat "$BP_HOME/edition")" = Full ] || per=0
+ printf '%s %s\n' "$total" "$per" > "$BP_DATA/bandwidth.new";mv "$BP_DATA/bandwidth.new" "$BP_DATA/bandwidth"
+fi
+/etc/init.d/blazepiso restart
+echo 'Rate and verified slot settings restored. Existing receipts and session balances preserved.'

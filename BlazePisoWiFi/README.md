@@ -1,0 +1,43 @@
+# Blaze PisoWiFi 0.7.0-lab.1
+
+## Install
+
+Run BlazePisoWiFi-Installer.exe on 64-bit Windows 10 or 11. Select the USB Ethernet adapter and click **Discover**. Choose the router, enter its root password, and click **Connect**. Verify the SSH fingerprint against the router before trusting it. The authenticated probe displays the model, installed OpenWrt version, CPU, package architecture, memory, mapped flash, writable space and peripherals. A directly connected router address can also be entered manually.
+
+Choose the recommended edition or Lite and click **Install / Update**. The installer uses its embedded edition archive over SSH. Both editions use the same ledger and controller protocol. **Verify** checks the guest firewall, HTTP listeners and SQLite integrity. Click **Dashboard** and keep the installer open while using the SSH tunnel. **Export log** saves the installation log.
+
+This build creates a separate IPv4 guest bridge, subnet and open SSID named **Blaze PisoWiFi Lab** on an enabled radio. The customer page is served on port 8088 at the guest gateway. An unpaid HTTP request redirects there. A browser can open that address directly when an operating system omits its captive-portal prompt. The dashboard is served on router loopback through SSH on port 8488. OpenWrt management stays on its original network.
+
+The required components are firewall4, nftables, a working routed upstream, an enabled AP-capable radio, SQLite 3.38 or newer, uhttpd and the OpenSSL command line. Missing installable dependencies come from the router's configured package feeds. The lab build refuses flow offloading. It installs portable shell and web assets. No router image or bootloader is written. Resource checks use free writable space plus an allowance for dependencies and the ledger. Flash size is estimated from the mapped MTD region or a detected backing device where available.
+
+## Operate
+
+Set seconds and centavos per accepted pulse in the dashboard. **Open coin slot** reserves a slot for the guest's observed IP and MAC. The rate is fixed for that window. One burst produces one immutable receipt. Receipt insertion, sales recording and time credit share a SQLite transaction. A matching retry returns the same sequence. The kernel authorization set expires automatically and is refreshed by procd's gate service. Offline accounting uses the router clock. Correct the clock before taking payments.
+
+Full adds transaction history, daily sales, vouchers, multiple named slots and individual bandwidth limits. The dashboards report elapsed time in seconds. A bandwidth value of zero disables that limit. Bandwidth policing requires the corresponding nftables kernel support. The first lab transaction is a simulated ₱1 sale on the test router and remains visible in the ledger.
+
+## Controllers
+
+- **Wireless ESP8266.** The compiled image targets an ESP8266 with 4 MB flash and the 4M/1M LittleFS layout. **Refresh USB** and **Flash ESP** identify the chip via esptool before writing. The installer retrieves a checksum-pinned Windows esptool on first use. Firmware flashing preserves other flash sectors. Back up an existing controller before replacing its application.
+- **Pairing.** In the dashboard configure the ESP slot and obtain its private pairing key. The physical USB console is 115200 baud. On a new laboratory board, send `PAIR <guest-router-ip> <64-hex-slot1-key>` over USB. This joins the Blaze lab guest SSID, stores the pairing and initializes storage on a fresh, unmounted controller. Use a private console without session recording. `STATUS` reports Wi-Fi, authenticated polling, pending events and bench mode. USB bench mode leaves the relay and coin input disabled.
+- **Physical setup.** The local WPA2 setup AP is named BlazePwifi-Vendo followed by its chip ID. Request its password with `SETUP` on physical USB. From a device connected to that AP, open its gateway IP and sign in as admin using that password. Set the router address, slot ID, pairing key, Wi-Fi credentials, GPIO roles, active level and pulse timing. Validate the actual board wiring first. Reconfiguration preserves pending evidence. Explicitly initializing storage is appropriate only on a blank controller with a verified backup.
+- **Onboard or USB serial.** Choose the mode and click **Set slot**. Select the detected device and baud rate. The router refuses recognized kernel consoles, inittab consoles and unavailable UARTs. The attached controller sends an ASCII line `POLL` and receives `WINDOW <token>` or `WINDOW -`. For each accepted burst it journals an event and sends `COIN <16-lowercase-hex-nonce> <32-lowercase-hex-window> <1..20-pulses>`. Retain it until the matching `ACK <nonce> <window> <pulses> <sequence>`. Retry the exact original event after reconnect. This protocol requires a dedicated trusted serial link.
+- **Onboard GPIO.** Choose GPIO only on a board exposing an unused chip and verified lines with libgpiod v1 tools. Enter explicit input and inhibit lines, edge, enable level, debounce and group interval. The driver rejects reserved or ambiguous assignments. Hardware must hold the acceptor inhibited when a GPIO line is released, the board boots or power fails. Match logic voltage to the board specification and isolate a higher-voltage acceptor through a suitable interface. A physical acceptance test is required for each wiring layout.
+
+## Recovery
+
+**Backup** exports a private settings archive containing rates, controller keys and driver mappings. Protect it as a credential. **Restore settings** reapplies rates and validated slots. Conflicting keys or unverified physical mappings require operator reconciliation. The settings restore preserves receipts and purchased time.
+
+The authoritative database is `/etc/blazepiso/ledger.db`. For a private, transaction-consistent financial backup, run `sqlite3 /etc/blazepiso/ledger.db ".backup '/tmp/blaze-ledger-backup.db'"` as router root, copy the resulting file over SSH, and remove the temporary copy after verifying it. Restoring a stale ledger can duplicate previously settled events. Reconcile the router and controller receipts before any manual disaster recovery.
+
+**Repair** reapplies the package. **Uninstall** removes product services and product-owned UCI sections. It retains the ledger, private keys and pre-install snapshots under `/etc/blazepiso`. Before-first-install snapshots include network, wireless, DHCP and firewall settings. Use them for manual recovery after checking for subsequent unrelated changes. Installed shared distribution packages remain available to other software.
+
+## Build
+
+The build entry point is `python tools/build.py --out dist`. Windows packaging uses the .NET Framework C# compiler, Python 3, PuTTY Plink and its accompanying LICENCE, and Arduino CLI with ESP8266 core 3.1.2. Install the board platform from its official index. On Windows, use a short build path for the Xtensa toolchain if the compiler cannot find standard headers. The firmware sketch is `controller/RemoteCS/RemoteCS.ino`. The separate controller archive includes the sketch, all project headers, the pinned ESP8266 platform distribution, and its Windows tool archives. `--packages-only` rebuilds just the router ZIPs. `--firmware PATH` packages a previously compiled matching firmware.
+
+## Source recovery
+
+The router firewall table replacement, guest-neighbor lookup and customer timer were adapted from CoinOperatedEcosystem PR 49, commit `aeb8ff11b2f5db9a5f86280ab62ab988245f3919`. The ESP sketch, guarded GPIO handling, pulse capture, quarantine and persistent sequence records come from BlazingSystems-Experiments PR 400, commit `169f4981b9435ccaca5be25c1e68254103ead1fd`. The HMAC adapter in InterconSecureWire.h comes from the PR 49 INTERCON implementation. The original Blaze MIT license accompanies the source. PuTTY's license is embedded with the installer. Board packages retain their upstream notices.
+
+The earlier Python bridge and its historical receipt format served as design references. This product uses its own BP1 event protocol on both ends. Historical INTERCON and JuanFi installations must use matching firmware or an explicitly compatible adapter.
