@@ -16,7 +16,7 @@ case "$mode" in
   exec 3<>"$device"
   while IFS=' ' read -r op nonce target count <&3;do
    case "$op" in
-   POLL) win=$(db "SELECT target FROM slot WHERE id='$id' AND until_at>unixepoch()+3");printf 'WINDOW %s\n' "${win:--}" >&3;;
+   POLL) heartbeat "$id" || exit 1; win=$(db "SELECT target FROM slot WHERE id='$id' AND until_at>unixepoch()+3");printf 'WINDOW %s\n' "${win:--}" >&3;;
    COIN) seq=$(commit_event "$id" "$nonce" "$target" "$count" "$mode") || { printf 'PENDING\n' >&3;continue; };printf 'ACK %s %s %s %s\n' "$nonce" "$target" "$count" "$seq" >&3;;
    esac
   done;;
@@ -32,6 +32,7 @@ case "$mode" in
   settle() { read -r n t p < "$pending"; commit_event "$id" "$n" "$t" "$p" gpio >/dev/null && rm -f "$pending"; }
   while :;do
    if [ -f "$pending" ];then settle || exit 1;fi
+   heartbeat "$id" || exit 1
    target=$(db "SELECT target FROM slot WHERE id='$id' AND until_at>=unixepoch()+7");hex32 "$target" || { sleep 1;continue; }
    buf=$(mktemp /tmp/blazepiso-edges.XXXXXX)
    # Observe before enabling. Bound both acquisition and relay hold to four seconds.

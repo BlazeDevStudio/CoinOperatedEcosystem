@@ -8,6 +8,8 @@ async function refresh(){
  byId('state').textContent=paused?'Paused':remaining?'Connected':'Time remaining';
  const [secs,cents]=rate.split('|').map(Number);
  byId('rate').textContent='₱'+(cents/100).toFixed(2)+' coin · '+(secs%60===0?(secs/60)+' minutes':secs+' seconds');
+ byId('open').disabled=!slots.some(Boolean);
+ byId('open').textContent=byId('open').disabled?'Coin slot offline':'Insert coin';
  const slot=byId('slot'),prev=slot.value;
  if(Array.from(slot.options,o=>o.value).join()!==slots.join()){slot.replaceChildren(...slots.filter(Boolean).map(s=>new Option(s,s)));if(slots.includes(prev))slot.value=prev}
  }catch(e){byId('state').textContent=e.message}

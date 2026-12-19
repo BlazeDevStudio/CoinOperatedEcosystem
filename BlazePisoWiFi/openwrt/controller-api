@@ -13,6 +13,7 @@ request="BP1 $action $id $nonce $target $pulses"
 [ "$(mac_hex "$request")" = "$signature" ] || deny
 case "$action" in
  POLL) [ "$target $pulses" = '- 0' ] || deny
+   heartbeat "$id" || deny
    result=$(db "SELECT target FROM slot WHERE id='$id' AND mode='esp' AND until_at>unixepoch()+6") || deny
    result=${result:--};;
  COIN) result=$(commit_event "$id" "$nonce" "$target" "$pulses" esp) || deny 'Event pending reconciliation';;

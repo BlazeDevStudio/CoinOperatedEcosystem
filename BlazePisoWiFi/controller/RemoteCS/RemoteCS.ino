@@ -622,7 +622,7 @@ void serviceConsole(){
       WiFi.status()==WL_CONNECTED,pairedLink,insertMode,pendingPulses,verifiedAck,benchOnly,fsReady);
   }else if(benchOnly && (line=="OPEN" || line=="SESSION" || line=="PAUSE" || line=="RESUME")){
     WiFiClient client;HTTPClient h;
-    const String action=line=="OPEN"?"open slot1":line=="SESSION"?"status":line=="PAUSE"?"pause":"resume";
+    const String action=line=="OPEN"?String("open ")+cfg.id:line=="SESSION"?"status":line=="PAUSE"?"pause":"resume";
     if(h.begin(client,"http://"+String(cfg.server)+":8088/cgi-bin/api")){
       h.setTimeout(2000);int code=h.POST(action);String result=h.getString();result.trim();result.replace("\n"," ");
       Serial.printf("CLIENT %d %s\n",code,result.c_str());h.end();
@@ -636,10 +636,14 @@ void serviceConsole(){
     Serial.printf("REPLAY %s\n",seq.c_str());
   }else if(line.startsWith("PAIR ") && !pendingPulses && benchOnly){
     int sep=line.indexOf(' ',5);
-    String key=line.substring(sep+1);
+    int endKey=line.indexOf(' ',sep+1);
+    String key=endKey<0?line.substring(sep+1):line.substring(sep+1,endKey);
+    String slot=endKey<0?String("slot1"):line.substring(endKey+1);
     IPAddress addr;
     bool okay=sep>5 && addr.fromString(line.substring(5,sep)) && key.length()==64;
     for(char ch:key)if(!isxdigit(ch))okay=false;
+    if(slot.length()<1 || slot.length()>=sizeof(cfg.id))okay=false;
+    for(char ch:slot)if(!isalnum(ch) && ch!='_' && ch!='-')okay=false;
     if(okay && !fsReady){
       // Explicit physical provisioning only. Refuse to erase mounted evidence.
       if(!LittleFS.begin() && LittleFS.format())initPendingStore();
@@ -647,7 +651,7 @@ void serviceConsole(){
     if(okay && fsReady && !pendingPulses){
       strlcpy(cfg.key,key.c_str(),sizeof(cfg.key));
       strlcpy(cfg.server,addr.toString().c_str(),sizeof(cfg.server));
-      strcpy(cfg.id,"slot1");strcpy(cfg.ssid,"Blaze PisoWiFi Lab");cfg.pass[0]=0;
+      strlcpy(cfg.id,slot.c_str(),sizeof(cfg.id));strcpy(cfg.ssid,"Blaze PisoWiFi Lab");cfg.pass[0]=0;
       saveCfg(); WiFi.begin(cfg.ssid);Serial.println("PAIRED settings saved");
     }else Serial.println("PAIR denied");
   }else if(line.startsWith("TEST ") && benchOnly && fsReady && !admissionFault && insertMode && !pendingPulses){
