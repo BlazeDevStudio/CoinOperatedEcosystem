@@ -57,6 +57,7 @@ heartbeat() {
  mkdir -p "$dir" && date +%s > "$dir/$1.$$" && mv "$dir/$1.$$" "$dir/$1"
 }
 online() {
+ [ "$1" = slot1 ] || [ "$(cat "$BP_HOME/edition")" = Full ] || return 1
  slot_id "$1" && [ -f "/tmp/blazepiso-health/$1" ] || return 1
  last=$(cat "/tmp/blazepiso-health/$1") || return 1
  valid "$last" '^[0-9]{9,11}$' || return 1

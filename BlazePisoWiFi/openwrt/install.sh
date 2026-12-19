@@ -71,10 +71,10 @@ for file in admin.js station.css;do ln "$staged/admin/$file" "$staged/secure/$fi
 ln "$staged/admin/index.html" "$staged/secure/admin/index.html"
 ln "$staged/customer/cgi-bin/api" "$staged/secure/cgi-bin/api"
 ln "$staged/admin/cgi-bin/manage" "$staged/secure/cgi-bin/manage"
-sqlite3 -bail "$state/ledger.db" < "$staged/schema.sql" >/dev/null
+sqlite3 -bail -cmd '.timeout 5000' "$state/ledger.db" < "$staged/schema.sql" >/dev/null
 [ -s "$state/admin.key" ] || openssl rand -hex 32 > "$state/admin.key"
 if [ ! -s "$state/keys/slot1" ];then openssl rand -hex 32 > "$state/keys/slot1";fi
-sqlite3 -bail "$state/ledger.db" "INSERT OR IGNORE INTO slot(id,mode) VALUES('slot1','esp')"
+sqlite3 -bail -cmd '.timeout 5000' "$state/ledger.db" "INSERT OR IGNORE INTO slot(id,mode) VALUES('slot1','esp')"
 if [ "$managed" = 0 ];then
  subnet=''
  for candidate in 10.6.200.1 172.23.73.1 172.23.87.1 172.23.119.1;do
