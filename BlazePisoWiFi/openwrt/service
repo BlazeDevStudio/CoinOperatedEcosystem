@@ -22,4 +22,4 @@ start_service() {
   start_instance "driver_${spec##*/}" "$lib/driver" "$spec"
  done
 }
-stop_service() { nft flush set inet blazepiso paid 2>/dev/null || true; }
+stop_service() { nft flush set inet blazepiso paid 2>/dev/null || true; nft flush set inet blazepiso paid_ips 2>/dev/null || true; }

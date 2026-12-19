@@ -1,5 +1,6 @@
 """Build both router profiles, then optionally compile the firmware and Windows installer."""
 from pathlib import Path
+from controller_bundle import bundle
 import argparse, hashlib, io, os, shutil, subprocess, tarfile, tempfile, zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -43,11 +44,14 @@ def package(edition, out):
 def main():
     p=argparse.ArgumentParser()
     p.add_argument('--out',type=Path,required=True)
+    p.add_argument('--esp-index',type=Path,help='ESP8266 board manager JSON for the complete controller source bundle')
+    p.add_argument('--esp-downloads',type=Path,help='Arduino downloads/packages directory')
     p.add_argument('--firmware',type=Path,help='Prebuilt RemoteCS .bin; otherwise build with arduino-cli')
     p.add_argument('--packages-only',action='store_true')
     p.add_argument('--plink',type=Path,default=Path('C:/Program Files/PuTTY/plink.exe'))
     args=p.parse_args();out=args.out.resolve();out.mkdir(parents=True,exist_ok=True)
     for edition in ('Lite','Full'):package(edition,out)
+    if args.esp_index and args.esp_downloads:bundle(ROOT,out,args.esp_index,args.esp_downloads)
     if args.packages_only:return
     firmware=out/'BlazePisoWiFi-ESP8266-RemoteCS.bin'
     if args.firmware:shutil.copyfile(args.firmware,firmware)

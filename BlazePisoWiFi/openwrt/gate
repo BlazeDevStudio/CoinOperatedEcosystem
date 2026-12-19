@@ -12,6 +12,7 @@ nft -f - <<NFT
 $replace
 table inet blazepiso {
  set paid { type ipv4_addr . ether_addr; flags timeout; }
+ set paid_ips { type ipv4_addr; flags timeout; }
  chain captive {
   type nat hook prerouting priority -105; policy accept;
   iifname "$iface" ip saddr . ether saddr @paid return
@@ -19,6 +20,8 @@ table inet blazepiso {
  }
  chain gate {
   type filter hook forward priority -5; policy accept;
+  oifname "$iface" ip daddr @paid_ips accept
+  oifname "$iface" drop
   iifname "$iface" oifname != "$uplink" drop
   iifname "$iface" ip daddr { 0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16, 224.0.0.0/4 } drop
   iifname "$iface" ip saddr . ether saddr @paid meta mark set meta mark | 0x00400000 accept
@@ -30,13 +33,17 @@ table inet blazepiso {
  }
 }
 NFT
-trap 'nft flush set inet blazepiso paid; exit' TERM INT
+trap 'nft flush set inet blazepiso paid; nft flush set inet blazepiso paid_ips; exit' TERM INT
 while :; do
  auth=$(db "SELECT ip,owner,min(5,until_at-unixepoch()) FROM session WHERE until_at>unixepoch() AND paused=0") || exit 1
- { echo 'flush set inet blazepiso paid'
+ neighbors=$(ip neigh show dev "$iface") || exit 1
+ { echo 'flush set inet blazepiso paid'; echo 'flush set inet blazepiso paid_ips'
    printf '%s\n' "$auth" | while IFS='|' read -r ip mac ttl;do
     [ -n "$ip" ] || continue
     ip_ok "$ip" && mac_ok "$mac" && uint "$ttl" 5 || exit 1
+    # A recycled DHCP address must match the hardware address on the guest link.
+    printf '%s\n' "$neighbors" | awk -v a="$ip" -v m="$mac" '$1==a {for(i=1;i<NF;i++)if($i=="lladdr" && tolower($(i+1))==m)found=1}END{exit !found}' || continue
+    echo "add element inet blazepiso paid_ips { $ip timeout ${ttl}s }"
     echo "add element inet blazepiso paid { $ip . $mac timeout ${ttl}s }"
    done
  } | nft -f - || exit 1

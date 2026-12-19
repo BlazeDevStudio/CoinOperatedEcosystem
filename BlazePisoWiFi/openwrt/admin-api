@@ -2,7 +2,8 @@
 set -efu
 . /usr/lib/blazepiso/common
 # Listener bound to router loopback, accessed through the authenticated SSH tunnel.
-[ "${REMOTE_ADDR:-}" = 127.0.0.1 ] && [ "${HTTP_AUTHORIZATION:-}" = "Bearer $(cat "$BP_DATA/admin.key")" ] || deny
+admin_key=$(cat "$BP_DATA/admin.key") || deny
+valid "$admin_key" '^[0-9a-f]{64}$' && [ "${REMOTE_ADDR:-}" = 127.0.0.1 ] && [ "${HTTP_AUTHORIZATION:-}" = "Bearer $admin_key" ] || deny
 read_post || deny
 IFS=' '; set -- $body
 full() { [ "$(cat "$BP_HOME/edition")" = Full ] || deny 'Full edition required'; }

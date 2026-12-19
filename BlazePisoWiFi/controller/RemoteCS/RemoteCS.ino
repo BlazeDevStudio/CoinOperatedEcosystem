@@ -97,16 +97,11 @@ bool parseGpioNumber(const char *text,int maximum,int &value){
   return true;
 }
 
-bool validRuntimePins(int coinPin,int relayPin,int ledPin){
-  if(coinPin<0||coinPin>16||relayPin<0||relayPin>16||ledPin<0||ledPin>16) return false;
-  if((coinPin>=6&&coinPin<=11)||(relayPin>=6&&relayPin<=11)||(ledPin>=6&&ledPin<=11)) return false;
-  // ESP8266 ROM samples GPIO0/GPIO2/GPIO15 at reset; no runtime role may load these straps.
-  if(coinPin==0||coinPin==2||coinPin==15||relayPin==0||relayPin==2||relayPin==15||ledPin==0||ledPin==2||ledPin==15) return false;
-  // Serial.begin(115200) reserves UART0 GPIO1/TX and GPIO3/RX for diagnostics/programming.
-  if(coinPin==1||coinPin==3||relayPin==1||relayPin==3||ledPin==1||ledPin==3) return false;
-  // The coin input uses INPUT_PULLUP; ESP8266 GPIO16 does not provide that mode.
-  if(coinPin==16) return false;
-  return coinPin!=relayPin && coinPin!=ledPin && relayPin!=ledPin;
+// Two-wire acceptor signalling. The legacy LED byte stays in EEPROM layout.
+bool validRuntimePins(int coinPin,int relayPin){
+  bool input=coinPin==4 || coinPin==5 || (coinPin>=12 && coinPin<=14);
+  bool output=relayPin==4 || relayPin==5 || (relayPin>=12 && relayPin<=14) || relayPin==16;
+  return input && output && coinPin!=relayPin;
 }
 BLAZE_COIN_CAPTURE_ISR_ATTR void coinPulseIsr() {
   coinPulseCapture.recordFromIsr(millis(), runDebounceMs);
@@ -248,7 +243,7 @@ void loadCfg(){
     strlcpy(cfg.server,oldCfg.server,sizeof(cfg.server));
     strlcpy(cfg.key,oldCfg.key,sizeof(cfg.key));
     strlcpy(cfg.id,oldCfg.id,sizeof(cfg.id));
-    if(!validRuntimePins(oldCfg.coinPin,oldCfg.relayPin,oldCfg.insertLedPin)){
+    if(!validRuntimePins(oldCfg.coinPin,oldCfg.relayPin)){
       runtimePinConfigValid=false;
       Serial.println("CRITICAL: legacy EEPROM GPIO tuple is invalid; preserving the EEPROM image and using safe defaults in RAM.");
       return;
@@ -285,20 +280,18 @@ int jsonInt(const String&r,const String&k,int def){
 
 void writeLogical(int pin,bool on,bool activeHigh){ digitalWrite(pin,(on==activeHigh)?HIGH:LOW); }
 
-void configureRuntimePins(int coinPin,int relayPin,int ledPin){
-  if(!validRuntimePins(coinPin,relayPin,ledPin)){
+void configureRuntimePins(int coinPin,int relayPin){
+  if(!validRuntimePins(coinPin,relayPin)){
     runtimePinConfigValid=false;
     Serial.println("CRITICAL: refusing invalid runtime GPIO tuple before pinMode; outputs remain denied.");
     return;
   }
-  if(runLedPin!=ledPin) writeLogical(runLedPin,false,runLedActiveHigh);
   if(runRelayPin!=relayPin) writeLogical(runRelayPin,false,runRelayActiveHigh);
-  runCoinPin=coinPin; runRelayPin=relayPin; runLedPin=ledPin;
+  runCoinPin=coinPin; runRelayPin=relayPin;
   // Preload logical OFF before enabling either output driver.
   writeLogical(runRelayPin,false,runRelayActiveHigh);
-  writeLogical(runLedPin,false,runLedActiveHigh);
-  pinMode(runCoinPin,INPUT_PULLUP); pinMode(runRelayPin,OUTPUT); pinMode(runLedPin,OUTPUT);
-  writeLogical(runRelayPin,false,runRelayActiveHigh); writeLogical(runLedPin,false,runLedActiveHigh);
+  pinMode(runCoinPin,runCoinActiveLow?INPUT_PULLUP:INPUT); pinMode(runRelayPin,OUTPUT);
+  writeLogical(runRelayPin,false,runRelayActiveHigh);
 }
 
 // Authenticate the exact request and the response, including the original
@@ -336,7 +329,6 @@ String exchange(const String& action,const String& nonce,const String& target,ui
 void applyOutputs(){
   bool accepting=controllerEnabled && coinEnabled && insertMode && fsReady && !pendingReady;
   if(benchOnly || !runtimePinConfigValid || !cfg.key[0])return;
-  if(ledEnabled) writeLogical(runLedPin,accepting,runLedActiveHigh); else writeLogical(runLedPin,false,runLedActiveHigh);
   if(relayEnabled) writeLogical(runRelayPin,accepting,runRelayActiveHigh); else writeLogical(runRelayPin,false,runRelayActiveHigh);
 }
 
@@ -406,9 +398,8 @@ void setupPortal(){
       "<form method=POST action=/save>SSID <input name=s autocomplete=off><br>"
       "Password <input name=p type=password><br>Server <input name=server value='"+String(cfg.server)+"'><br>"
       "Vendo key <input name=k type=password><br>ID <input name=id value='"+String(cfg.id)+"'><br>"
-      "Coin GPIO <input name=coin value='"+String(cfg.coinPin)+"'><br>"
-      "LED GPIO <input name=led value='"+String(cfg.insertLedPin)+"'><br>"
-      "Relay GPIO <input name=relay value='"+String(cfg.relayPin)+"'><br>Debounce ms <input name=deb value=40><br>Group ms <input name=group value=400><br><label><input type=checkbox name=low>Active-low relay</label><br><label><input type=checkbox name=init>Initialize a blank controller filesystem</label><br><button>Save & reboot</button></form>"
+      "Coin In GPIO <input name=coin inputmode=numeric required><br>"
+      "Enable / cutoff GPIO <input name=relay inputmode=numeric required><br>Coin In edge <select name=edge required><option value=''>Select measured edge</option><option>falling</option><option>rising</option></select><br>Debounce ms <input name=deb value=40><br>Group ms <input name=group value=400><br><label><input type=checkbox name=low>Enable active low</label><br><label><input type=checkbox name=init>Initialize a blank controller filesystem</label><br><button>Save & reboot</button></form>"
       "<p>STA: "+WiFi.localIP().toString()+"</p>";
     web.send(200,"text/html",h);
   });
@@ -427,12 +418,11 @@ void setupPortal(){
        !parseGpioNumber(web.arg("group").c_str(),2000,group) || group<=debounce){web.send(400);return;}
 
     String newSsid=web.arg("s"),newPass=web.arg("p").length()?web.arg("p"):String(cfg.pass);
-    int coinPin=0,ledPin=0,relayPin=0;
+    int coinPin=0,relayPin=0;
     if(!parseGpioNumber(web.arg("coin").c_str(),16,coinPin) ||
-       !parseGpioNumber(web.arg("led").c_str(),16,ledPin) ||
        !parseGpioNumber(web.arg("relay").c_str(),16,relayPin) ||
-       !validRuntimePins(coinPin,relayPin,ledPin)){
-      web.send(400,"text/plain","GPIO values must be whole decimal pins with a safe ESP8266 coin/relay/LED role map. Settings were NOT saved.");
+       (!validRuntimePins(coinPin,relayPin) || (web.arg("edge")!="falling" && web.arg("edge")!="rising"))){
+      web.send(400,"text/plain","GPIO values must be whole decimal pins with a safe ESP8266 Coin In / Enable mapping. Settings were NOT saved.");
       return;
     }
     if(!verifyWifi(newSsid,newPass)){
@@ -441,7 +431,7 @@ void setupPortal(){
     }
     strlcpy(cfg.ssid,newSsid.c_str(),sizeof(cfg.ssid));strlcpy(cfg.pass,newPass.c_str(),sizeof(cfg.pass));
     strlcpy(cfg.server,web.arg("server").c_str(),sizeof(cfg.server));if(web.arg("k").length())strlcpy(cfg.key,web.arg("k").c_str(),sizeof(cfg.key));strlcpy(cfg.id,web.arg("id").c_str(),sizeof(cfg.id));
-    cfg.coinPin=(uint8_t)coinPin;cfg.insertLedPin=(uint8_t)ledPin;cfg.relayPin=(uint8_t)relayPin;
+    cfg.coinActiveLow=web.arg("edge")=="falling";cfg.coinPin=(uint8_t)coinPin;cfg.insertLedPin=255;cfg.relayPin=(uint8_t)relayPin;
     if(!fsReady){
       if(!web.hasArg("init") || !LittleFS.format() || !LittleFS.begin()){web.send(409,"text/plain","Initialize blank storage explicitly");return;}
     }
@@ -594,7 +584,7 @@ void processCapturedCoinPulses() {
 
 void setup(){
   Serial.begin(115200); loadCfg(); initPendingStore();
-  if(!validRuntimePins(cfg.coinPin,cfg.relayPin,cfg.insertLedPin) || !runtimePinConfigValid){
+  if(!validRuntimePins(cfg.coinPin,cfg.relayPin) || !runtimePinConfigValid){
     runtimePinConfigValid=false;
     Serial.println("CRITICAL: stored GPIO tuple is invalid; using safe pin defaults in RAM and keeping coin admission denied.");
     cfg.coinPin=4;cfg.insertLedPin=14;cfg.relayPin=5;cfg.coinActiveLow=1;
@@ -609,7 +599,7 @@ void setup(){
     t.close();
   }
   benchOnly=!fsReady || !LittleFS.exists("/physical-pin-map");
-  if(!benchOnly && runtimePinConfigValid && cfg.key[0])configureRuntimePins(runCoinPin,runRelayPin,runLedPin);
+  if(!benchOnly && runtimePinConfigValid && cfg.key[0])configureRuntimePins(runCoinPin,runRelayPin);
   denyRemoteControl();
   if(!runtimePinConfigValid){
     failClosedCoinCapture("CRITICAL: stored GPIO configuration invalid; coin interrupt not attached; admission disabled.");

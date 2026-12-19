@@ -7,7 +7,7 @@ async function refresh(){
  [remaining,paused]=session.split('|').map(Number);anchor=performance.now();
  byId('state').textContent=paused?'Paused':remaining?'Connected':'Time remaining';
  const [secs,cents]=rate.split('|').map(Number);
- byId('rate').textContent='₱'+(cents/100).toFixed(2)+' buys '+secs+' seconds per pulse.';
+ byId('rate').textContent='₱'+(cents/100).toFixed(2)+' coin · '+(secs%60===0?(secs/60)+' minutes':secs+' seconds');
  const slot=byId('slot'),prev=slot.value;
  if(Array.from(slot.options,o=>o.value).join()!==slots.join()){slot.replaceChildren(...slots.filter(Boolean).map(s=>new Option(s,s)));if(slots.includes(prev))slot.value=prev}
  }catch(e){byId('state').textContent=e.message}
