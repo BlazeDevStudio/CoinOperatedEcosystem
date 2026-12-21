@@ -77,16 +77,20 @@ ln "$staged/customer/cgi-bin/theme" "$staged/secure/cgi-bin/theme"
 ln "$staged/admin/index.html" "$staged/secure/admin/index.html"
 ln "$staged/customer/cgi-bin/api" "$staged/secure/cgi-bin/api"
 ln "$staged/admin/cgi-bin/manage" "$staged/secure/cgi-bin/manage"
+sed 's|href="/|href="/pisowifiadmin/|g;s|src="/|src="/pisowifiadmin/|g' "$staged/admin/index.html" > "$staged/uplink/dashboard.html"
+sed 's|href="/customer.css"|href="/pisowifiadmin/customer.css"|;s|src="/customer.js"|src="/pisowifiadmin/customer.js"|' "$staged/customer/index.html" > "$staged/uplink/preview.html"
+for file in base.css station.css admin.js designer.js customer.css customer.js default-theme.json;do ln "$staged/admin/$file" "$staged/uplink/$file";done
+chmod 755 "$staged/uplink-cgi/access";chmod -R a+rX "$staged/uplink" "$staged/uplink-cgi"
 sqlite3 -bail -cmd '.timeout 5000' "$state/ledger.db" < "$staged/schema.sql" >/dev/null
 [ -s "$state/admin.key" ] || openssl rand -hex 32 > "$state/admin.key"
 if [ ! -s "$state/keys/slot1" ];then openssl rand -hex 32 > "$state/keys/slot1";fi
 sqlite3 -bail -cmd '.timeout 5000' "$state/ledger.db" "INSERT OR IGNORE INTO slot(id,mode) VALUES('slot1','esp')"
 if [ "$managed" = 0 ];then
  subnet=''
- for candidate in 10.6.200.1 172.23.73.1 172.23.87.1 172.23.119.1;do
+ for candidate in 12.6.20.1 172.23.73.1 172.23.87.1 172.23.119.1;do
    case "$(ip route get "$candidate" 2>/dev/null | head -1)" in *" via "*) ;; *) continue;; esac
-   # Reject any nondefault route that already covers this address.
-   if ip -4 route show match "$candidate/32" | grep -v '^default' | grep -q .;then continue;fi
+   prefix=${candidate%.*}.0/24
+   if { ip -4 route show match "$prefix"; ip -4 route show root "$prefix"; } | grep -v '^default' | grep -q .;then continue;fi
    subnet="$candidate";break
  done
  [ -n "$subnet" ] || { echo 'No unused guest subnet';exit 1; }
@@ -166,6 +170,7 @@ fi
 /etc/init.d/blazepiso restart
 for i in 1 2 3 4 5 6 7 8;do
  if sh "$lib/check-web";then
+  if ! sh "$lib/local-admin";then echo 'Local management URL unavailable on this web server';fi
   rm -rf "$prior";echo "Verified $edition portal, admin and firewall";exit 0
  fi
  sleep 2

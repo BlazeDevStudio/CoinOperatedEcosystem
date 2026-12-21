@@ -1,4 +1,4 @@
-# Blaze PisoWiFi 0.7.0-lab.2
+# Blaze PisoWiFi 0.7.0-lab.3
 
 ## Install
 
@@ -6,9 +6,11 @@ Run BlazePisoWiFi-Installer.exe on 64-bit Windows 10 or 11. Select the USB Ether
 
 Choose the recommended edition or Lite and click **Install / Update**. The installer uses its embedded edition archive over SSH. Both editions use the same ledger and controller protocol. **Verify** checks the guest firewall, HTTP listeners and SQLite integrity. Click **Dashboard** and keep the installer open while using the SSH tunnel. **Export log** saves the installation log.
 
-Join **Blaze PisoWiFi Lab** and open [the customer portal](http://10.6.200.1/). Unpaid HTTP requests on this guest network open the captive page. Operators can open [the dashboard](https://10.6.200.1/admin/). Entering the guest address with `/admin` over HTTP opens the HTTPS sign-in page. In the connected Windows installer, click **Web login** to view the generated admin password and the SHA-256 fingerprint of the router certificate. Compare the fingerprint before trusting the self-signed certificate on first use. The username is `admin`.
+On the configured lab station, join **Blaze PisoWiFi Lab** and open [the customer portal](http://12.6.20.1/). Unpaid HTTP requests on this guest network open the captive page. Operators can open [the dashboard](https://12.6.20.1/admin/). Entering the guest address with `/admin` over HTTP opens the HTTPS sign-in page. In the connected Windows installer, click **Web login** to view the generated admin password and the SHA-256 fingerprint of the router certificate. Compare the fingerprint before trusting the self-signed certificate on first use. The username is `admin`.
 
-The installer prefers 10.6.200.1 and chooses an unused alternative subnet if necessary. **Web login** shows the installed address. OpenWrt management stays on its original network. To move an existing guest subnet, finish active sessions and coin windows, then run `sh /usr/lib/blazepiso/set-address 10.6.200.1` over the management SSH connection. Reconnect guest clients for a new DHCP lease and update each controller pairing to the new address.
+On the directly connected management network, enter the router address followed by **/pisowifiadmin**. The lab address is [192.168.1.3/pisowifiadmin](https://192.168.1.3/pisowifiadmin/). HTTP entry switches to HTTPS before prompting for the same station credentials. The management listener uses the existing OpenWrt certificate. Its fingerprint is listed separately in **Web login**. The dedicated route uses the existing uhttpd server and requires a directly connected private upstream client. The installer leaves other applications at the router address in place. Uninstall removes the two product-owned web links.
+
+For a fresh installation, the installer prefers 12.6.20.1 and chooses an unused alternative subnet if necessary. **Web login** shows the installed address. OpenWrt management stays on its original network. To move an existing guest subnet, finish active sessions and coin windows, then run `sh /usr/lib/blazepiso/set-address 12.6.20.1` over the management SSH connection. The lab gateway of 12.6.20.1 makes 12.6.20.0/24 local to the guest network and shadows those public destinations. Reconnect guest clients for a new DHCP lease and update each controller pairing to the new address.
 
 The required components are firewall4, nftables, a working routed upstream, an enabled AP-capable radio, SQLite 3.38 or newer, uhttpd and the OpenSSL command line. Missing installable dependencies come from the router's configured package feeds. The lab build refuses flow offloading. It installs portable shell and web assets. No router image or bootloader is written. Resource checks use free writable space plus an allowance for dependencies and the ledger. Flash size is estimated from the mapped MTD region or a detected backing device where available.
 

@@ -116,7 +116,8 @@ namespace Blaze {
    string pass=await Cmd("cat /etc/blazepiso/web/password");
    if(!Regex.IsMatch(pass,"^[0-9a-f]{32}$"))throw new IOException("Web login unavailable");
    string fp=await Cmd("openssl x509 -in /etc/blazepiso/web/"+guest+"/server.crt -noout -fingerprint -sha256");
-   using(var form=new Form{Text="Blaze web login",Size=new Size(560,365),StartPosition=FormStartPosition.CenterParent}){
+   string upstreamFingerprint=await Cmd("if test -s /etc/blazepiso/management-root; then cert=$(uci -q get uhttpd.main.cert || echo /etc/uhttpd.crt); openssl x509 -in \"$cert\" -noout -fingerprint -sha256 2>/dev/null || true; fi");
+   using(var form=new Form{Text="Blaze web login",Size=new Size(575,String.IsNullOrEmpty(upstreamFingerprint)?365:475),StartPosition=FormStartPosition.CenterParent}){
     var box=new FlowLayoutPanel{Dock=DockStyle.Fill,Padding=new Padding(15),FlowDirection=FlowDirection.TopDown,WrapContents=false};form.Controls.Add(box);
     box.Controls.Add(new Label{AutoSize=true,Text="Guest network dashboard"});
     box.Controls.Add(new TextBox{ReadOnly=true,Width=500,Text="https://"+guest+"/admin/"});
@@ -124,6 +125,11 @@ namespace Blaze {
     var field=new TextBox{ReadOnly=true,UseSystemPasswordChar=true,Text=pass,Width=380};box.Controls.Add(field);
     var show=new CheckBox{Text="Show password",AutoSize=true};show.CheckedChanged+=(s,e)=>field.UseSystemPasswordChar=!show.Checked;box.Controls.Add(show);
     box.Controls.Add(new Label{Width=510,Height=38,Text="Compare this certificate fingerprint on first sign-in from the guest network."});box.Controls.Add(new TextBox{ReadOnly=true,Width=500,Multiline=true,Height=52,Text=fp});
+    if(!String.IsNullOrEmpty(upstreamFingerprint)){
+     box.Controls.Add(new Label{AutoSize=true,Text="Management network dashboard and router certificate fingerprint"});
+     box.Controls.Add(new TextBox{ReadOnly=true,Width=500,Text="https://"+verifiedAddress+"/pisowifiadmin/"});
+     box.Controls.Add(new TextBox{ReadOnly=true,Width=500,Multiline=true,Height=52,Text=upstreamFingerprint});
+    }
     form.ShowDialog(this);field.Clear();
    }
   }

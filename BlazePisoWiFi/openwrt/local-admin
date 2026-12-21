@@ -1,0 +1,27 @@
+#!/bin/sh
+set -eu
+. /usr/lib/blazepiso/common
+state="$BP_DATA/management-root"
+if [ "${1:-}" = disable ];then
+ [ -s "$state" ] || exit 0
+ root=$(cat "$state")
+ case "$root" in /*) ;; *) exit 1;;esac
+ for link in "$root/pisowifiadmin" "$root/cgi-bin/pisowifiadmin";do
+  case "$(readlink "$link" 2>/dev/null || true)" in "$BP_HOME/uplink"|"$BP_HOME/uplink-cgi") rm "$link";;esac
+ done
+ rm "$state";exit 0
+fi
+root=$(uci -q get uhttpd.main.home) || exit 1
+[ -d "$root/cgi-bin" ] && [ "$(uci -q get uhttpd.main.cgi_prefix || echo /cgi-bin)" = /cgi-bin ] || exit 1
+[ "$(uci -q get uhttpd.main.no_symlinks || echo 0)" = 0 ] || exit 1
+[ -n "$(uci -q get uhttpd.main.listen_https)" ] || exit 1
+if [ -s "$state" ] && [ "$(cat "$state")" != "$root" ];then echo 'Management document root changed';exit 1;fi
+for sub in pisowifiadmin cgi-bin/pisowifiadmin;do
+ link="$root/$sub";target="$BP_HOME/uplink";[ "$sub" = pisowifiadmin ] || target="$BP_HOME/uplink-cgi"
+ if [ -e "$link" ] || [ -L "$link" ];then [ "$(readlink "$link")" = "$target" ] || { echo "Management path already in use: $sub";exit 1; };fi
+done
+printf '%s\n' "$root" > "$state"
+for sub in cgi-bin/pisowifiadmin pisowifiadmin;do
+ link="$root/$sub";target="$BP_HOME/uplink";[ "$sub" = pisowifiadmin ] || target="$BP_HOME/uplink-cgi"
+ [ -L "$link" ] || ln -s "$target" "$link"
+done

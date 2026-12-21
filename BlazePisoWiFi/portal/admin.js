@@ -1,4 +1,7 @@
 const el=id=>document.getElementById(id);
+const managementMount=location.pathname.startsWith('/pisowifiadmin/');
+const stationBase=managementMount?'/pisowifiadmin':'';
+if(managementMount && location.pathname.endsWith('/dashboard.html'))history.replaceState({},'',stationBase+'/'+location.hash);
 const cash=c=>'₱'+(Number(c)/100).toLocaleString('en-PH',{minimumFractionDigits:2,maximumFractionDigits:2});
 const duration=s=>Math.floor(s/60)+'m '+(s%60)+'s';
 const token=location.hash.slice(1);
@@ -13,7 +16,7 @@ function selectPage(){
 async function command(body){
  const headers={'Content-Type':'application/vnd.blazepiso.command'};
  const key=sessionStorage.getItem('blaze-admin');if(location.protocol==='http:'&&key)headers.Authorization='Bearer '+key;
- const res=await fetch('/cgi-bin/manage',{method:'POST',headers,body,cache:'no-store',credentials:'same-origin'});
+ const res=await fetch(managementMount?'/cgi-bin/pisowifiadmin/access':'/cgi-bin/manage',{method:'POST',headers,body,cache:'no-store',credentials:'same-origin'});
  const text=(await res.text()).trim();if(!res.ok)throw Error(text||'Sign-in required');return text;
 }
 async function refresh(){

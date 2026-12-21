@@ -3,7 +3,7 @@ set -eu
 . /usr/lib/blazepiso/common
 [ -f "$BP_DATA/owned" ] && [ "$(uci -q get network.bpz.device)" = "$(guest)" ] || exit 1
 new=${1:-}
-ip_ok "$new" && printf '%s\n' "$new" | awk -F. 'NF==4 && $4=="1" && ($1==10||($1==172&&$2>=16&&$2<=31)||($1==192&&$2==168)){for(i=1;i<=4;i++)if($i>255||($i ~ /^0[0-9]/))exit 1;ok=1} END{if(!ok)exit 1}' || { echo 'Choose a private IPv4 gateway ending in .1';exit 1; }
+ip_ok "$new" && printf '%s\n' "$new" | awk -F. 'NF==4 && $4=="1" && ($0=="12.6.20.1"||$1==10||($1==172&&$2>=16&&$2<=31)||($1==192&&$2==168)){for(i=1;i<=4;i++)if($i>255||($i ~ /^0[0-9]/))exit 1;ok=1} END{if(!ok)exit 1}' || { echo 'Choose a private .1 gateway or the designated lab address 12.6.20.1';exit 1; }
 old=$(uci -q get network.bpz.ipaddr);[ "$old" != "$new" ] || exit 0
 [ -z "$(uci changes)" ] || { echo 'Commit pending UCI changes before changing address';exit 1; }
 prefix=${new%.*}.0/24

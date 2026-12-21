@@ -43,9 +43,9 @@
     if(location.hash!=='#designer'||saved||loading)return;
     loading=true;
     try {
-      const defaults=await fetch('/default-theme.json',{cache:'no-store'});if(!defaults.ok)throw Error('Factory design unavailable');
+      const defaults=await fetch(stationBase+'/default-theme.json',{cache:'no-store'});if(!defaults.ok)throw Error('Factory design unavailable');
       factory=await defaults.json();saved=JSON.parse(await command('theme'));fill(saved);
-      form.querySelector('fieldset').disabled=false;frame.src='/preview.html';
+      form.querySelector('fieldset').disabled=false;frame.src=stationBase+'/preview.html';
     } catch(e){msg.textContent=e.message;} finally{loading=false;}
   }
   el('theme-revert').onclick=()=>{palette.value='';fill(saved);msg.textContent='Published design restored in preview';};

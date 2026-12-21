@@ -1,0 +1,42 @@
+#!/bin/sh
+# The existing management HTTPS server delegates Basic authentication to the
+# same uhttpd instance used by the guest dashboard. No secondary password store.
+set -efu
+export LC_ALL=C
+. /usr/lib/blazepiso/common
+[ "${HTTPS:-}" = on ] && [ "${SERVER_PORT:-}" = 443 ] || deny 'HTTPS required'
+peer=${REMOTE_ADDR:-}; local_ip=${SERVER_ADDR:-}
+ip_ok "$peer" && ip_ok "$local_ip" || deny
+for addr in "$peer" "$local_ip";do
+ printf '%s\n' "$addr" | awk -F. '$1==10 || ($1==192 && $2==168) || ($1==172 && $2>=16 && $2<=31){ok=1}END{exit !ok}' || deny
+done
+dev=$(uci -q get blazepiso.main.upstream) || deny
+ip -4 route get "$peer" | awk -v dev="$dev" -v addr="$local_ip" 'NR==1{for(i=1;i<NF;i++){if($i=="via")exit 1;if($i=="dev")d=$(i+1);if($i=="src")s=$(i+1)}ok=(d==dev && s==addr)}END{if(!ok)exit 1}' || deny 'Connect from the router management subnet'
+challenge() { printf 'Status: 401 Unauthorized\r\nWWW-Authenticate: Basic realm="Blaze PisoWiFi"\r\nCache-Control: no-store\r\nContent-Type: text/plain\r\n\r\nSign in to Blaze PisoWiFi\n';exit 0; }
+auth=${HTTP_AUTHORIZATION:-}
+case "$auth" in 'Basic '*) ;; *) challenge;; esac
+valid "${auth#Basic }" '^[A-Za-z0-9+/=]{1,255}$' || challenge
+case "$REQUEST_METHOD" in
+ GET) [ "${QUERY_STRING:-}" = login ] || deny;body=theme;;
+ POST) [ "${CONTENT_TYPE:-}" = application/vnd.blazepiso.command ] && read_post 4096 || deny;;
+ *) deny;;
+esac
+guest_ip=$(uci -q get network.bpz.ipaddr)
+ip_ok "$guest_ip" || deny
+cert="$BP_DATA/web/$guest_ip/server.crt"
+# HTTP/1.0 yields an unchunked response. Forward only the status and text body.
+{
+ printf 'POST /cgi-bin/manage HTTP/1.0\r\nHost: %s\r\nAuthorization: %s\r\nContent-Type: application/vnd.blazepiso.command\r\nContent-Length: %s\r\nConnection: close\r\n\r\n%s' "$guest_ip" "$auth" "${#body}" "$body"
+} | openssl s_client -quiet -verify_return_error -verify_ip "$guest_ip" -CAfile "$cert" -connect "$guest_ip:8448" 2>/dev/null |
+ awk -v login="$REQUEST_METHOD" '
+ NR==1 {status=$2;next}
+ headers && status==200 && login=="POST" {print;next}
+ !headers && /^\r?$/ {
+   headers=1
+   if(status==401)printf "Status: 401 Unauthorized\r\nWWW-Authenticate: Basic realm=\"Blaze PisoWiFi\"\r\n"
+   else if(status==403)printf "Status: 403 Forbidden\r\n"
+   else if(status!=200)printf "Status: 503 Service Unavailable\r\n"
+   else if(login=="GET")printf "Status: 303 See Other\r\nLocation: /pisowifiadmin/dashboard.html\r\n"
+   printf "Content-Type: text/plain; charset=utf-8\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\n\r\n"
+ }
+ END{if(!headers)printf "Status: 503 Service Unavailable\r\nContent-Type: text/plain\r\n\r\nStation unavailable\n"}'

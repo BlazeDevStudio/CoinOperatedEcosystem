@@ -1,6 +1,7 @@
 #!/bin/sh
 set -eu
 [ -f /etc/blazepiso/owned ] || { echo 'No managed installation'; exit 1; }
+sh /usr/lib/blazepiso/local-admin disable
 /etc/init.d/blazepiso disable
 /etc/init.d/blazepiso stop
 for pair in wireless.bpz dhcp.bpz firewall.bpz firewall.bpz_dns firewall.bpz_dhcp firewall.bpz_web firewall.bpz_guard firewall.bpz_event firewall.bpz_paid network.bpz network.bpzdev;do uci -q delete "$pair" || true;done

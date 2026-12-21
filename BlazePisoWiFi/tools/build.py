@@ -22,6 +22,9 @@ def package(edition, out):
         add("payload/"+area+"/cgi-bin/"+endpoint,"openwrt/"+script)
     full = edition=="Full"
     add("payload/save-theme","openwrt/save-theme")
+    add("payload/local-admin","openwrt/local-admin")
+    add("payload/uplink-cgi/access","openwrt/uplink-api")
+    add("payload/uplink/index.html","portal/uplink-entry.html")
     add("payload/default-theme.json","portal/default-theme.json")
     add("payload/customer/cgi-bin/theme","openwrt/public-theme")
     add("payload/customer/customer.css","portal/customer.css")
