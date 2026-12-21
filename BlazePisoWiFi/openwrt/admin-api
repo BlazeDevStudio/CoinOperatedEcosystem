@@ -1,14 +1,17 @@
 #!/bin/sh
 set -efu
+export LC_ALL=C
 . /usr/lib/blazepiso/common
 # Listener bound to router loopback, accessed through the authenticated SSH tunnel.
 admin_key=$(cat "$BP_DATA/admin.key") || deny
 if [ "${HTTPS:-}" = on ] && [ "${SERVER_PORT:-}" = 8448 ];then
- [ "${REMOTE_USER:-}" = admin ] && [ "${CONTENT_TYPE:-}" = application/vnd.blazepiso.command ] || deny
+ [ -n "${REMOTE_USER:-}" ] && [ "${CONTENT_TYPE:-}" = application/vnd.blazepiso.command ] || deny
+ cmp -s "$BP_DATA/web/realm" /tmp/blazepiso-webauth/active || deny 'Account change in progress. Sign in again shortly.'
 else
  valid "$admin_key" '^[0-9a-f]{64}$' && [ "${REMOTE_ADDR:-}" = 127.0.0.1 ] && [ "${HTTP_AUTHORIZATION:-}" = "Bearer $admin_key" ] || deny
 fi
 read_post 4096 || deny
+case "$body" in accounts|'accounts '*) printf '%s\n' "$body" | sh "$BP_HOME/accounts";exit;;esac
 IFS=' '; set -- $body
 full() { [ "$(cat "$BP_HOME/edition")" = Full ] || deny 'Full edition required'; }
 case "${1:-}" in

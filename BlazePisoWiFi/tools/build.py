@@ -1,19 +1,21 @@
 """Build both router profiles, then optionally compile the firmware and Windows installer."""
 from pathlib import Path
 from controller_bundle import bundle
-import argparse, hashlib, io, os, shutil, subprocess, tarfile, tempfile, zipfile
+import argparse, re, hashlib, io, os, shutil, subprocess, tarfile, tempfile, zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 def digest(data):
     return hashlib.sha256(data).hexdigest()
 
-def package(edition, out):
+def package(edition, out, verifier=None):
     files = {}
     def add(dest, src):
         files[dest] = (ROOT/src).read_bytes().replace(b'\r\n', b'\n')
+    if verifier is not None:
+        files["payload/initial-admin.hash"] = verifier
     for name in ("common","schema.sql"):
         add("payload/"+name, "core/"+name)
-    for name in ("gate","service","driver","backup","restore","bandwidth","configure-driver","web-access","set-address","check-web"):
+    for name in ("gate","service","driver","backup","restore","bandwidth","configure-driver","accounts","web-access","set-address","check-web"):
         add("payload/"+name,"openwrt/"+name)
     for name in ("uninstall.sh","probe.sh","install.sh"):
         add(name, "openwrt/"+name)
@@ -28,6 +30,7 @@ def package(edition, out):
     add("payload/default-theme.json","portal/default-theme.json")
     add("payload/customer/cgi-bin/theme","openwrt/public-theme")
     add("payload/customer/customer.css","portal/customer.css")
+    add("payload/admin/accounts.js","portal/accounts.js")
     add("payload/admin/designer.js","portal/designer.js")
     for kind in ("customer","admin"):
         add("payload/"+kind+"/base.css","portal/base.css")
@@ -65,8 +68,13 @@ def main():
     p.add_argument('--firmware',type=Path,help='Prebuilt RemoteCS .bin; otherwise build with arduino-cli')
     p.add_argument('--packages-only',action='store_true')
     p.add_argument('--plink',type=Path,default=Path('C:/Program Files/PuTTY/plink.exe'))
+    p.add_argument('--initial-admin-verifier',type=Path,help='Private first-install SHA512-crypt verifier')
+    p.add_argument('--esptool-zip',type=Path,help='Official esptool v5.1.0 Windows amd64 archive')
     args=p.parse_args();out=args.out.resolve();out.mkdir(parents=True,exist_ok=True)
-    for edition in ('Lite','Full'):package(edition,out)
+    verifier=args.initial_admin_verifier.read_bytes().strip() if args.initial_admin_verifier else None
+    if verifier is not None and not re.fullmatch(rb'\$6\$[./0-9A-Za-z]{1,16}\$[./0-9A-Za-z]{86}',verifier):
+        p.error('Invalid first-install verifier')
+    for edition in ('Lite','Full'):package(edition,out,verifier)
     if args.esp_index and args.esp_downloads:bundle(ROOT,out,args.esp_index,args.esp_downloads)
     if args.packages_only:return
     firmware=out/'BlazePisoWiFi-ESP8266-RemoteCS.bin'
@@ -77,6 +85,12 @@ def main():
             shutil.copyfile(Path(build)/'RemoteCS.ino.bin',firmware)
     csc=Path(os.environ['WINDIR'])/'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
     resources={name:out/name for name in ['BlazePisoWiFi-Lite.zip','BlazePisoWiFi-Full.zip',firmware.name]}
+    if not args.esptool_zip or digest(args.esptool_zip.read_bytes()) != "f68a8f7728adfc59cd60f9424928199e76eac66372c7bdc23898aa32753a437a":
+        p.error("Supply the official esptool v5.1.0 Windows amd64 ZIP using --esptool-zip")
+    source = out/'BlazePisoWiFi-ESP8266-RemoteCS.zip'
+    if not (args.esp_index and args.esp_downloads):
+        p.error("Supply --esp-index and --esp-downloads to embed the current complete Arduino source")
+    resources.update({source.name:source,'esptool.zip':args.esptool_zip})
     resources.update({'plink.exe':args.plink,'PuTTY-LICENCE':args.plink.parent/'LICENCE','probe.sh':ROOT/'openwrt/probe.sh'})
     subprocess.run([str(csc),'/nologo','/target:winexe','/platform:anycpu','/optimize+','/reference:System.Windows.Forms.dll','/reference:System.Drawing.dll','/reference:System.IO.Compression.dll','/reference:System.IO.Compression.FileSystem.dll','/out:'+str(out/'BlazePisoWiFi-Installer.exe')]+['/resource:'+str(path)+','+name for name,path in resources.items()]+[str(f) for f in sorted((ROOT/'installer').glob('*.cs'))],check=True)
 if __name__=='__main__':main()

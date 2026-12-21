@@ -6,12 +6,7 @@ address=$(uci -q get network.bpz.ipaddr)
 ip_ok "$address"
 base="$BP_DATA/web"
 mkdir -p "$base"
-# One credential for this installation. The installer can reveal it over pinned SSH.
-[ -s "$base/password" ] || { openssl rand -hex 16 > "$base/password.new"; mv "$base/password.new" "$base/password"; }
-hash=$(openssl passwd -6 -stdin < "$base/password")
-[ -n "$hash" ]
-printf '/admin:admin:%s\n/cgi-bin/manage:admin:%s\n' "$hash" "$hash" > "$base/realm.new"
-mv "$base/realm.new" "$base/realm"
+sh "$BP_HOME/accounts" initialize
 pair="$base/$address"
 if [ ! -s "$pair/server.crt" ] || [ ! -s "$pair/server.key" ];then
  temp=$(mktemp -d "$base/.cert.XXXXXX");trap 'rm -rf "$temp"' EXIT

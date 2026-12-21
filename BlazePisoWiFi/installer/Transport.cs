@@ -51,6 +51,20 @@ namespace Blaze {
     s.CopyTo(m);return m.ToArray();
    }
   }
+  public static void ExportAsset(string name,string destination,CancellationToken ct){
+   string temp=destination+"."+Guid.NewGuid().ToString("N")+".tmp";
+   try{
+    using(var src=Assembly.GetExecutingAssembly().GetManifestResourceStream(name)){
+     if(src==null)throw new IOException("Embedded asset missing "+name);
+     using(var output=new FileStream(temp,FileMode.CreateNew,FileAccess.Write,FileShare.None)){
+      byte[] buffer=new byte[81920];int count;
+      while((count=src.Read(buffer,0,buffer.Length))>0){ct.ThrowIfCancellationRequested();output.Write(buffer,0,count);}
+     }
+    }
+    ct.ThrowIfCancellationRequested();
+    if(File.Exists(destination))File.Replace(temp,destination,null);else File.Move(temp,destination);
+   }finally{if(File.Exists(temp))File.Delete(temp);}
+  }
   public static string FileAsset(string name){
    Directory.CreateDirectory(Temp);string path=Path.Combine(Temp,name);
    if(!File.Exists(path))File.WriteAllBytes(path,Asset(name));return path;

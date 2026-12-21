@@ -1,0 +1,75 @@
+#!/bin/sh
+set -efu
+export LC_ALL=C
+. "${BP_HOME:-/usr/lib/blazepiso}/common"
+base="$BP_DATA/web"
+realm="$base/realm"
+runtime=/tmp/blazepiso-webauth
+name_ok() { valid "$1" '^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,31}$'; }
+hash_ok() { valid "$1" '^\$6\$[./A-Za-z0-9]{1,16}\$[./A-Za-z0-9]{86}$'; }
+lookup() { awk -F: -v n="$1" '$1=="/admin" && ("u:"$2)==("u:"n){print $3;exit}' "$realm"; }
+lock_web() { exec 9>"$base/accounts.lock"; flock -x 9; }
+if [ "${1:-}" = initialize ];then
+ mkdir -p "$base";lock_web
+ if [ ! -e "$realm" ];then
+  if [ -s "$base/password" ];then hash=$(openssl passwd -6 -stdin < "$base/password")
+  elif [ -f "$BP_HOME/initial-admin.hash" ];then hash=$(cat "$BP_HOME/initial-admin.hash")
+  else
+   openssl rand -hex 16 > "$base/password.new";mv "$base/password.new" "$base/password"
+   hash=$(openssl passwd -6 -stdin < "$base/password")
+  fi
+  hash_ok "$hash"
+  printf '/admin:admin:%s\n/cgi-bin/manage:admin:%s\n' "$hash" "$hash" > "$realm.new"
+  mv "$realm.new" "$realm"
+ fi
+ # Preserve the realm of an existing installation. Refuse an incomplete store.
+ awk -F: 'NF!=3 || $3 !~ /^\$6\$/{exit 1} $1=="/admin"{a[$2]=$3} $1=="/cgi-bin/manage"{m[$2]=$3} END{for(u in a){n++;if(a[u]!=m[u])exit 1}for(u in m)if(!(u in a))exit 1;if(!n)exit 1}' "$realm"
+ exit
+fi
+if [ "${1:-}" = serve ];then
+ shift;[ -s "$realm" ];mkdir -p "$runtime";chmod 700 "$runtime"
+ cp "$realm" "$runtime/active.new";mv "$runtime/active.new" "$runtime/active"
+ exec /usr/sbin/uhttpd -c "$runtime/active" "$@"
+fi
+[ "${HTTPS:-}" = on ] && [ "${SERVER_PORT:-}" = 8448 ] && name_ok "${REMOTE_USER:-}" || deny 'Open Accounts through the HTTPS dashboard'
+IFS= read -r action || deny
+lock_web
+actor=$REMOTE_USER
+actor_hash=$(lookup "$actor");hash_ok "$actor_hash" || deny
+if [ "$action" = accounts ];then
+ reply "$(printf '%s\n' "$actor";awk -F: '$1=="/admin"{print $2}' "$realm")"
+fi
+case "$action" in 'accounts add'|'accounts edit'|'accounts remove') ;; *) deny;; esac
+IFS= read -r current && IFS= read -r old && IFS= read -r name && IFS= read -r password && IFS= read -r end && [ "$end" = end ] || deny
+name_ok "$old" && name_ok "$name" || deny 'Use 1–32 letters, numbers, periods, underscores or hyphens for the username'
+salt=${actor_hash#\$6\$};salt=${salt%%\$*}
+actual=$(printf '%s\n' "$current" | openssl passwd -6 -salt "$salt" -stdin) || deny
+[ "$actual" = "$actor_hash" ] || deny 'Current password was not accepted'
+previous=$(lookup "$old");existing=$(lookup "$name")
+case "$action" in
+ 'accounts add') [ -z "$existing" ] && [ "$old" = "$name" ] || deny 'Username already exists'
+   [ -n "$password" ] || deny 'Enter a password';;
+ 'accounts edit') [ -n "$previous" ] || deny 'Account no longer exists'
+   [ "$old" = "$name" ] || [ -z "$existing" ] || deny 'Username already exists'
+   [ "$old" != "$name" ] || [ -n "$password" ] || deny 'Choose a new username or password';;
+ 'accounts remove') [ "$old" = "$name" ] && [ -n "$previous" ] && [ -z "$password" ] || deny
+   [ "$old" != "$actor" ] || deny 'Sign in as another administrator to remove this account';;
+esac
+hash="$previous"
+if [ -n "$password" ];then
+ [ "${#password}" -ge 8 ] && [ "${#password}" -le 128 ] || deny 'Use a password between 8 and 128 bytes'
+ hash=$(printf '%s\n' "$password" | openssl passwd -6 -stdin) || deny
+ hash_ok "$hash" || deny
+fi
+tmp=$(mktemp "$base/.accounts.XXXXXX") || deny
+trap 'rm -f "$tmp"' EXIT
+awk -F: -v n="$old" '("u:"$2)!=("u:"n)' "$realm" > "$tmp"
+if [ "$action" != 'accounts remove' ];then
+ printf '/admin:%s:%s\n/cgi-bin/manage:%s:%s\n' "$name" "$hash" "$name" "$hash" >> "$tmp"
+fi
+[ -s "$tmp" ] || deny 'At least one administrator is required'
+mv "$tmp" "$realm"
+if [ "$old" = admin ] && [ "$action" != 'accounts add' ];then rm -f "$base/password";fi
+# Give the CGI response time to drain, then reload only the HTTPS admin listener.
+( exec 9>&-; sleep 1; ubus call service signal '{"name":"blazepiso","instance":"webadmin","signal":15}' ) </dev/null >/dev/null 2>&1 &
+reply Saved

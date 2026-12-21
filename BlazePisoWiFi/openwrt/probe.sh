@@ -33,7 +33,7 @@ echo "gpio=$(ls /dev/gpiochip* 2>/dev/null | tr '\n' ' ')"
 echo "usb=$(ls /sys/bus/usb/devices 2>/dev/null | tr '\n' ' ')"
 echo "modules=$(ls /sys/module | grep -E 'gpio|nft|serial|ch34|cp210|ftdi|usb' | tr '\n' ' ')"
 echo "services=$(ls /etc/init.d | tr '\n' ' ')"
-echo "dependencies=$(for x in sqlite3 openssl uhttpd nft fw4 fw3 tc gpiomon gpioinfo ubus;do command -v "$x" >/dev/null && printf '%s ' "$x";done)"
+echo "dependencies=$(for x in sqlite3 openssl uhttpd flock nft fw4 fw3 tc gpiomon gpioinfo ubus;do command -v "$x" >/dev/null && printf '%s ' "$x";done)"
 echo "ipv4=$(ip -4 -o addr show | awk '{print $2,$4}' | tr '\n' ';')"
 echo "flash_map=$(cat /proc/mtd 2>/dev/null | tr '\n' ';' || true)"
 

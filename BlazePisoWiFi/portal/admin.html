@@ -1,6 +1,6 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Blaze PisoWiFi · Station dashboard</title><link rel="stylesheet" href="/base.css"><link rel="stylesheet" href="/station.css"></head>
 <body class="station"><aside><div class="brand">Blaze <b>PisoWiFi</b></div><nav aria-label="Station">
-<a href="#overview">Overview</a><a href="#designer">Portal designer</a><a href="#sessions">Sessions</a><a href="#rates">Coin rate</a><a href="#slots">Coin slots</a><!--REPORTNAV--><a href="#network">Network</a><a href="#system">Router health</a></nav><p class="device" id="device">Station administration</p></aside>
+<a href="#overview">Overview</a><a href="#designer">Portal designer</a><a href="#sessions">Sessions</a><a href="#rates">Coin rate</a><a href="#slots">Coin slots</a><!--REPORTNAV--><a href="#network">Network</a><a href="#accounts">Accounts</a><a href="#system">Router health</a></nav><p class="device" id="device">Station administration</p></aside>
 <main><header><span id="edition">Blaze PisoWiFi</span><button id="refresh">Refresh</button></header>
 <article id="overview"><h1>Station overview</h1><div class="metrics"><section><h2>Total sales</h2><strong id="sales">…</strong><small id="transactions"></small></section><section><h2>Paid sessions</h2><strong id="paid">…</strong><small>Time remaining</small></section><section><h2>Coin slots online</h2><strong id="online">…</strong><small id="configured"></small></section></div>
 <section><h2>Station controls</h2><div class="quick-links"><a href="#designer">Edit portal</a><a href="#rates">Set coin rate</a><a href="#slots">Manage coin slots</a></div></section>
@@ -13,5 +13,12 @@
 <button type="submit">Publish to guest portal</button><button type="button" id="theme-revert">Discard edits</button><button type="button" id="theme-factory">Use factory design</button></fieldset></form><output id="theme-status" aria-live="polite"></output></section>
 <section class="preview-pane"><h2>Customer preview</h2><p>Sample session. Edits appear here before publishing.</p><iframe id="theme-preview" title="Customer portal preview" loading="lazy"></iframe></section></div></article>
 <!--FULL--><article id="network" hidden><h1>Guest bandwidth</h1><section><p>Enter zero for unlimited bandwidth.</p><label>Total KiB/s<input id="totalrate" value="0" type="number" min="0"></label><!--PERCLIENT--><button data-form="bandwidth totalrate PERCLIENTARG">Apply limit</button></section></article>
+<article id="accounts" hidden><h1>Accounts</h1><section><form id="account-form"><fieldset disabled id="account-fields"><legend>Dashboard administrators</legend>
+<label>Action<select id="account-action"><option value="edit">Change account</option><option value="add">Add administrator</option><option value="remove">Remove administrator</option></select></label>
+<label>Account<select id="account-target"></select></label><label>Username<input id="account-name" maxlength="32" pattern="[A-Za-z0-9][A-Za-z0-9_.\-]{0,31}" autocomplete="off"></label>
+<label>Your current password<input id="account-current" type="password" autocomplete="current-password" required></label>
+<label>New password<input id="account-new" type="password" autocomplete="new-password" minlength="8" maxlength="128"></label>
+<label>Confirm new password<input id="account-repeat" type="password" autocomplete="new-password"></label>
+<button id="account-submit">Save changes</button></fieldset></form><output id="account-status" aria-live="polite"></output></section></article>
 <article id="system" hidden><h1>Router health</h1><section><dl><dt>Model</dt><dd id="model"></dd><dt>Uptime</dt><dd id="uptime"></dd><dt>Memory used</dt><dd id="memory"></dd><dt>Writable storage</dt><dd id="disk"></dd></dl><button data-action="health">Detailed diagnostics</button></section></article>
-<output id="result" aria-live="polite"></output></main><script src="/admin.js"></script><script src="/designer.js"></script></body></html>
+<output id="result" aria-live="polite"></output></main><script src="/admin.js"></script><script src="/accounts.js"></script><script src="/designer.js"></script></body></html>
