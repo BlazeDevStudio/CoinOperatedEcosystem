@@ -9,5 +9,6 @@ cp -a "$BP_DATA/keys" "$d/"
 # Do not clone or reset unsettled hardware evidence.
 mkdir "$d/drivers"
 for spec in "$BP_DATA"/drivers/*;do [ ! -f "$spec" ] || cp "$spec" "$d/drivers/";done
-tar czf "$d/settings.tgz" -C "$d" rate slots keys drivers $(test ! -e "$d/bandwidth" || echo bandwidth)
+[ ! -f "$BP_DATA/portal.json" ] || cp "$BP_DATA/portal.json" "$d/"
+tar czf "$d/settings.tgz" -C "$d" rate slots keys drivers $(test ! -e "$d/bandwidth" || echo bandwidth) $(test ! -f "$d/portal.json" || echo portal.json)
 openssl base64 -in "$d/settings.tgz"

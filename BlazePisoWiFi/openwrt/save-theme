@@ -1,0 +1,29 @@
+#!/bin/sh
+set -e
+. /usr/lib/blazepiso/common
+. /usr/share/libubox/jshn.sh
+design=$(cat)
+[ "${#design}" -le 4096 ] || exit 1
+json_load "$design" || exit 1
+json_get_keys keys
+count=0
+for key in $keys;do
+ json_get_type kind "$key"
+ [ "$kind" = string ] || exit 1
+ json_get_var value "$key"
+ case "$key" in
+  accent|accent2|background|text) valid "$value" '^#[a-fA-F0-9]{6}$' || exit 1;;
+  radius) uint "$value" 40 && [ "$value" -ge 8 ] || exit 1;;
+  show_pause|show_voucher|show_details) case "$value" in 0|1);;*) exit 1;;esac;;
+  brand|tagline|coin_label|buy_label|voucher_label|details_title|footer)
+   [ -n "$value" ] && [ "${#value}" -le 480 ] || exit 1
+   if printf '%s' "$value" | LC_ALL=C grep -q '[[:cntrl:]]';then exit 1;fi;;
+  *) exit 1;;
+ esac
+ count=$((count+1))
+done
+[ "$count" = 15 ] || exit 1
+tmp=$(mktemp "$BP_DATA/portal.XXXXXX")
+trap 'rm -f "$tmp"' EXIT
+json_dump > "$tmp"
+mv "$tmp" "$BP_DATA/portal.json"

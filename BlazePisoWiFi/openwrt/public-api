@@ -6,6 +6,9 @@ read_post || deny
 IFS=' '; set -- $body
 unset IFS
 case "${1:-}" in
+ progress) hex32 "${2:-}" || deny
+   progress=$(db "SELECT 'credited',cents,seconds FROM receipt WHERE target='$2' AND owner='$mac' AND ip='$REMOTE_ADDR' UNION ALL SELECT 'waiting',until_at-unixepoch(),0 FROM slot WHERE target='$2' AND owner='$mac' AND ip='$REMOTE_ADDR' AND until_at>unixepoch() LIMIT 1") || deny
+   reply "${progress:-closed}";;
  status)
    db "SELECT max(0,until_at-unixepoch())+paused,paused>0 FROM session WHERE owner='$mac' AND ip='$REMOTE_ADDR'; SELECT seconds,cents FROM rate; SELECT id,mode FROM slot ORDER BY id;" > /dev/null || deny
    state=$(db "SELECT max(0,until_at-unixepoch())+paused,paused>0 FROM session WHERE owner='$mac' AND ip='$REMOTE_ADDR'") || deny
@@ -13,7 +16,8 @@ case "${1:-}" in
    ids=$(db 'SELECT id FROM slot ORDER BY id') || deny
    slots=$(for id in $ids;do online "$id" && echo "$id";done;true)
    reply "$(printf '%s\n%s\n%s' "${state:-0|0}" "$rate" "$slots")";;
- open) online "${2:-}" || deny 'Coin slot is offline'; window=$(new_window "${2:-}" "$mac" "$REMOTE_ADDR") || deny; [ -n "$window" ] || deny 'Coin slot is busy'; reply 'Insert coin within 60 seconds';;
+ open|begin) online "${2:-}" || deny 'Coin slot is offline'; window=$(new_window "${2:-}" "$mac" "$REMOTE_ADDR") || deny; [ -n "$window" ] || deny 'Coin slot is busy'
+   [ "$1" != begin ] || reply "$window"; reply 'Insert coin within 60 seconds';;
  pause) db "UPDATE session SET paused=until_at-unixepoch(),until_at=0 WHERE owner='$mac' AND ip='$REMOTE_ADDR' AND until_at>unixepoch()" || deny; reply Paused;;
  resume) db "UPDATE session SET until_at=unixepoch()+paused,paused=0 WHERE owner='$mac' AND ip='$REMOTE_ADDR' AND paused>0" || deny; reply Resumed;;
  redeem) [ "$(cat "$BP_HOME/edition")" = Full ] && hex32 "${2:-}" || deny

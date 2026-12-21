@@ -21,10 +21,16 @@ def package(edition, out):
     for area,script,endpoint in (("customer","public-api","api"),("admin","admin-api","manage"),("controller","controller-api","event")):
         add("payload/"+area+"/cgi-bin/"+endpoint,"openwrt/"+script)
     full = edition=="Full"
+    add("payload/save-theme","openwrt/save-theme")
+    add("payload/default-theme.json","portal/default-theme.json")
+    add("payload/customer/cgi-bin/theme","openwrt/public-theme")
+    add("payload/customer/customer.css","portal/customer.css")
+    add("payload/admin/designer.js","portal/designer.js")
     for kind in ("customer","admin"):
         add("payload/"+kind+"/base.css","portal/base.css")
         add("payload/"+kind+"/"+kind+".js","portal/"+kind+".js")
-        html=(ROOT/("portal/"+kind+".html")).read_text(encoding="utf-8").replace("<!--VOUCHER-->",'<section><h2>Voucher</h2><label>Code<input id="code"></label><button id="redeem">Redeem</button></section>' if full else '')
+        html=(ROOT/("portal/"+kind+".html")).read_text(encoding="utf-8").replace("<!--VOUCHER-->",'<section id="voucher-panel" class="panel" data-voucher><h2 data-theme="voucher_label">Voucher</h2><div class="row"><input id="code" aria-label="Voucher code" placeholder="Voucher code"><button id="redeem" class="action primary">Redeem</button></div><output id="voucher-msg" aria-live="polite"></output></section>' if full else '')
+        html=html.replace("<!--VOUCHERNAV-->",'<a class="action" href="#voucher-panel" data-voucher data-theme="voucher_label">Voucher</a>' if full else '')
         html=html.replace("<!--FULL-->",'<section><h2>Reports and vouchers</h2><button data-action="daily">Daily sales</button><button data-action="history">Recent transactions</button><label>Voucher seconds<input id="duration" type="number" value="3600"></label><button data-form="voucher duration">Create voucher</button></section>' if full else '')
         html=html.replace("<!--PERCLIENT-->",'<label>Per client KiB/s<input type="number" min="0" id="clientrate" value="0"></label>' if full else "").replace(" PERCLIENTARG"," clientrate" if full else "")
         if kind=="admin":

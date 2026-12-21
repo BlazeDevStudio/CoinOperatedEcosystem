@@ -1,1 +1,13 @@
-<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Blaze PisoWiFi</title><link rel="stylesheet" href="/base.css"><header>Blaze PisoWiFi<a class="admin-link" href="/admin/">Operator sign-in</a></header><main><h1>Your internet time</h1><section><h2 id="state">Connecting</h2><output id="time">00:00</output><button id="pause">Pause</button><button id="resume">Resume</button></section><section><h2>Insert coin</h2><p id="rate"></p><label>Coin slot<select id="slot"></select></label><button id="open">Insert coin</button><output id="message" aria-live="polite"></output></section><!--VOUCHER--></main><script src="/customer.js"></script></html>
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Blaze PisoWiFi</title><link rel="stylesheet" href="/customer.css"></head>
+<body><main class="shell">
+<header class="top"><div class="brand" data-theme="brand">Blaze PisoWiFi</div><div class="live" id="state">Connecting</div></header>
+<section class="hero"><div class="hero-card"><div class="eyebrow">Prepaid Wi-Fi</div><h1 class="title" data-theme="brand">Blaze PisoWiFi</h1><p class="tagline" data-theme="tagline">Insert a coin to connect.</p>
+<div class="status-grid"><div class="status-box"><small>Time remaining</small><div class="value time" id="time">00:00</div></div><div class="status-box"><small>Per coin</small><div class="value rate-value" id="rate">…</div></div></div>
+<div class="actions"><button class="action primary" id="insert" data-theme="coin_label">Insert Coin</button><a class="action" href="#rates-panel" data-theme="buy_label">Coin rate</a><!--VOUCHERNAV--></div></div></section>
+<dialog id="coin-panel" aria-labelledby="coin-title"><button class="close" aria-label="Close coin window" type="button">×</button><h2 id="coin-title" data-theme="coin_label">Insert Coin</h2><p>Choose your coin slot and open it before inserting coins.</p><div class="row"><select id="slot" aria-label="Coin slot"></select><button class="action primary" id="open" disabled>Open coin slot</button></div><output id="message" aria-live="polite"></output></dialog>
+<section id="rates-panel" class="panel"><h2 data-theme="buy_label">Wi-Fi rates</h2><p id="rate-detail"></p></section>
+<div class="row" id="pause-controls"><button id="pause">Pause time</button><button id="resume">Resume time</button></div><output id="session-msg" aria-live="polite"></output>
+<!--VOUCHER-->
+<section id="details" class="panel"><h2 data-theme="details_title">Connection details</h2><small>Portal host</small><div id="gateway"></div></section>
+<footer class="footer"><span data-theme="footer">Powered by Blaze PisoWiFi</span><a class="operator" href="/admin/">Operator sign-in</a></footer></main><script src="/customer.js"></script></body></html>

@@ -66,8 +66,14 @@ mkdir "$staged"; cp -a payload/. "$staged/"
 chmod 755 "$staged/gate" "$staged/driver" "$staged"/*/cgi-bin/*
 chmod -R a+rX "$staged/customer" "$staged/admin" "$staged/controller"
 mkdir -p "$staged/secure/admin" "$staged/secure/cgi-bin"
-for file in index.html base.css customer.js;do ln "$staged/customer/$file" "$staged/secure/$file";done
-for file in admin.js station.css;do ln "$staged/admin/$file" "$staged/secure/$file";done
+for file in index.html base.css customer.js customer.css;do ln "$staged/customer/$file" "$staged/secure/$file";done
+for file in admin.js station.css designer.js;do ln "$staged/admin/$file" "$staged/secure/$file";done
+for area in secure admin;do
+ ln "$staged/customer/index.html" "$staged/$area/preview.html"
+ ln "$staged/default-theme.json" "$staged/$area/default-theme.json"
+done
+for file in customer.js customer.css;do ln "$staged/customer/$file" "$staged/admin/$file";done
+ln "$staged/customer/cgi-bin/theme" "$staged/secure/cgi-bin/theme"
 ln "$staged/admin/index.html" "$staged/secure/admin/index.html"
 ln "$staged/customer/cgi-bin/api" "$staged/secure/cgi-bin/api"
 ln "$staged/admin/cgi-bin/manage" "$staged/secure/cgi-bin/manage"

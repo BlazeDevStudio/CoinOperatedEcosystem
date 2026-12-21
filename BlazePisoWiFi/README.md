@@ -1,4 +1,4 @@
-# Blaze PisoWiFi 0.7.0-lab.1
+# Blaze PisoWiFi 0.7.0-lab.2
 
 ## Install
 
@@ -13,6 +13,10 @@ The installer prefers 10.6.200.1 and chooses an unused alternative subnet if nec
 The required components are firewall4, nftables, a working routed upstream, an enabled AP-capable radio, SQLite 3.38 or newer, uhttpd and the OpenSSL command line. Missing installable dependencies come from the router's configured package feeds. The lab build refuses flow offloading. It installs portable shell and web assets. No router image or bootloader is written. Resource checks use free writable space plus an allowance for dependencies and the ledger. Flash size is estimated from the mapped MTD region or a detected backing device where available.
 
 ## Operate
+
+Open **Portal designer** in the dashboard to customize the hotspot name, announcement, labels, footer, colors and visible controls. Blue, lime, pink and red palettes follow the supplied portal reference. The preview uses the guest page with a sample session and the station rate. **Publish to guest portal** applies the entire design in one operation. Existing open pages load the design on refresh. **Use factory design** stages the defaults for preview. Settings backups include the published design.
+
+The buyer can tap **Insert Coin** to open the only online slot or choose among multiple online controllers. The dialog reports the router's remaining coin-window time. One accepted pulse credits one coin using the rate in effect when the window opened.
 
 Set seconds and centavos per coin (one accepted Coin In pulse) in the dashboard. **Open coin slot** reserves a slot for the guest's observed IP and MAC. The rate is fixed for that window. One burst produces one immutable receipt. Receipt insertion, sales recording and time credit share a SQLite transaction. A matching retry returns the same sequence. The kernel authorization set expires automatically and is refreshed by procd's gate service. Offline accounting uses the router clock. Correct the clock before taking payments.
 
@@ -39,6 +43,10 @@ The authoritative database is `/etc/blazepiso/ledger.db`. For a private, transac
 The build entry point is `python tools/build.py --out dist`. Windows packaging uses the .NET Framework C# compiler, Python 3, PuTTY Plink and its accompanying LICENCE, and Arduino CLI with ESP8266 core 3.1.2. Install the board platform from its official index. On Windows, use a short build path for the Xtensa toolchain if the compiler cannot find standard headers. The firmware sketch is `controller/RemoteCS/RemoteCS.ino`. The separate controller archive includes the sketch, all project headers, the pinned ESP8266 platform distribution, and its Windows tool archives. `--packages-only` rebuilds just the router ZIPs. `--firmware PATH` packages a previously compiled matching firmware.
 
 ## Source recovery
+
+The structured designer and guest styling draw on the original BlazePwifi Portal Builder and customer page from BlazingSystems-Experiments commit `6d4c9b487af4d768c4d7627654d119417fcc6e00`. The supplied 15.3 portal examples informed the compact layout, palette choices and coin dialog. No WiFi5 firmware or third-party portal scripts are required.
+
+The photographed Universal Wireless Board V03 labels D6 as Coins, D7 as Set Pin, D5 as Button and D0 as Night Light. Its printed coin-switch settings are NC and Fast. In the provided NodeMCU board definition D6 maps to GPIO12 and D7 to GPIO13. Configure the latter for Enable only after confirming the actual interface, voltage and active level. The remote ESP uses Wi-Fi and its own pairing key. A router-side USB port or UART is optional for that mode.
 
 The router firewall table replacement, guest-neighbor lookup and customer timer were adapted from CoinOperatedEcosystem PR 49, commit `aeb8ff11b2f5db9a5f86280ab62ab988245f3919`. The ESP sketch, guarded GPIO handling, pulse capture, quarantine and persistent sequence records come from BlazingSystems-Experiments PR 400, commit `169f4981b9435ccaca5be25c1e68254103ead1fd`. The HMAC adapter in InterconSecureWire.h comes from the PR 49 INTERCON implementation. The original Blaze MIT license accompanies the source. PuTTY's license is embedded with the installer. Board packages retain their upstream notices.
 

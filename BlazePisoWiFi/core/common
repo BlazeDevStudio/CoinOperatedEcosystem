@@ -43,7 +43,7 @@ commit_event() {
  printf '%s\n' "$result"
 }
 read_post() {
- [ "${REQUEST_METHOD:-}" = POST ] && uint "${CONTENT_LENGTH:-0}" 512 || return 1
+ [ "${REQUEST_METHOD:-}" = POST ] && uint "${CONTENT_LENGTH:-0}" "${1:-512}" || return 1
  body=$(dd bs=1 count="$CONTENT_LENGTH" 2>/dev/null)
  [ "${#body}" = "$CONTENT_LENGTH" ]
 }

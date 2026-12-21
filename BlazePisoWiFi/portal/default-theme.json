@@ -1,0 +1,17 @@
+{
+  "brand": "Blaze PisoWiFi",
+  "tagline": "Insert a coin to connect.",
+  "accent": "#286bf3",
+  "accent2": "#66c8ff",
+  "background": "#090e18",
+  "text": "#f8fbff",
+  "radius": "16",
+  "show_voucher": "1",
+  "show_details": "1",
+  "show_pause": "1",
+  "coin_label": "Insert Coin",
+  "buy_label": "Wi-Fi rates",
+  "voucher_label": "Voucher",
+  "details_title": "Connection details",
+  "footer": "Powered by Blaze PisoWiFi"
+}

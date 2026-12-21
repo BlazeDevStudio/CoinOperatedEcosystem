@@ -1,0 +1,59 @@
+(() => {
+  const form=el('theme-form'), frame=el('theme-preview'), msg=el('theme-status');
+  const labels={brand:'Hotspot name',tagline:'Announcement',accent:'Primary color',accent2:'Secondary color',background:'Background',text:'Text color',radius:'Corner radius',coin_label:'Insert coin label',buy_label:'Rates label',voucher_label:'Voucher label',details_title:'Details heading',footer:'Footer',show_details:'Show connection details',show_pause:'Show pause and resume',show_voucher:'Show vouchers (Full)'};
+  const palettes={Blue:['#286bf3','#66c8ff'],Lime:['#397817','#acf556'],Pink:['#ac286c','#ffa4d7'],Red:['#b6263f','#ff9ca6']};
+  let saved, factory, loading=false;
+  function values(){
+    const theme={};
+    for(const key of Object.keys(labels)){
+      const field=form.elements[key];
+      theme[key]=field.type==='checkbox'?(field.checked?'1':'0'):field.value;
+    }
+    return theme;
+  }
+  function preview(){
+    if (!saved || !frame.contentWindow) return;
+    const gateway=el('gateway').textContent.replace(/^https?:\/\//,'').replace(/\/$/,'');
+    frame.contentWindow.postMessage({type:'blazePreview',theme:values(),rate:el('seconds').value+'|'+el('cents').value,gateway},location.origin);
+  }
+  function fill(theme){
+    for(const key of Object.keys(labels)){
+      const field=form.elements[key];
+      if(field.type==='checkbox') field.checked=theme[key]==='1';
+      else field.value=theme[key];
+    }
+    preview();
+  }
+  const fields=el('theme-fields'), palette=document.createElement('select');
+  const paletteLabel=document.createElement('label');paletteLabel.textContent='Palette';paletteLabel.append(palette);fields.append(paletteLabel);
+  palette.add(new Option('Custom',''));for(const name of Object.keys(palettes))palette.add(new Option(name,name));
+  for(const [name,title] of Object.entries(labels)){
+    const label=document.createElement('label'), input=document.createElement('input');
+    input.name=name;label.textContent=title;
+    if(name.startsWith('show_'))input.type='checkbox';
+    else if(['accent','accent2','background','text'].includes(name))input.type='color';
+    else if(name==='radius'){input.type='number';input.min=8;input.max=40;}
+    else {input.type='text';input.maxLength=name==='tagline'?120:name==='footer'?100:48;}
+    input.required=input.type!=='checkbox';label.append(input);fields.append(label);
+  }
+  palette.onchange=()=>{if(palettes[palette.value]){[form.elements.accent.value,form.elements.accent2.value]=palettes[palette.value];preview();}};
+  form.oninput=event=>{if(event.target.name==='accent'||event.target.name==='accent2')palette.value='';msg.textContent='Unpublished changes';preview();};
+  frame.addEventListener('load',preview);
+  async function load(){
+    if(location.hash!=='#designer'||saved||loading)return;
+    loading=true;
+    try {
+      const defaults=await fetch('/default-theme.json',{cache:'no-store'});if(!defaults.ok)throw Error('Factory design unavailable');
+      factory=await defaults.json();saved=JSON.parse(await command('theme'));fill(saved);
+      form.querySelector('fieldset').disabled=false;frame.src='/preview.html';
+    } catch(e){msg.textContent=e.message;} finally{loading=false;}
+  }
+  el('theme-revert').onclick=()=>{palette.value='';fill(saved);msg.textContent='Published design restored in preview';};
+  el('theme-factory').onclick=()=>{palette.value='';fill(factory);msg.textContent='Factory design ready to preview';};
+  form.onsubmit=async event=>{
+    event.preventDefault();const theme=values(), controls=form.querySelector('fieldset');controls.disabled=true;
+    try {await command('publish '+JSON.stringify(theme));saved=theme;msg.textContent='Published to the guest portal';}
+    catch(e){msg.textContent=e.message;}finally{controls.disabled=false;}
+  };
+  window.addEventListener('hashchange',load);load();
+})();

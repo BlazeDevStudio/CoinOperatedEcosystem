@@ -8,10 +8,12 @@ if [ "${HTTPS:-}" = on ] && [ "${SERVER_PORT:-}" = 8448 ];then
 else
  valid "$admin_key" '^[0-9a-f]{64}$' && [ "${REMOTE_ADDR:-}" = 127.0.0.1 ] && [ "${HTTP_AUTHORIZATION:-}" = "Bearer $admin_key" ] || deny
 fi
-read_post || deny
+read_post 4096 || deny
 IFS=' '; set -- $body
 full() { [ "$(cat "$BP_HOME/edition")" = Full ] || deny 'Full edition required'; }
 case "${1:-}" in
+ theme) if [ -f "$BP_DATA/portal.json" ];then reply "$(cat "$BP_DATA/portal.json")";else reply "$(cat "$BP_HOME/default-theme.json")";fi;;
+ publish) printf '%s' "${body#publish }" | sh "$BP_HOME/save-theme" || deny 'Invalid portal design';reply Published;;
  overview)
    w=/overlay; [ -d "$w" ] || w=/
    list=$(db 'SELECT id,mode FROM slot ORDER BY id') || deny

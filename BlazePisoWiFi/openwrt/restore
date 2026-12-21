@@ -20,6 +20,10 @@ while IFS='|' read -r id mode;do
  printf "INSERT INTO slot(id,mode) VALUES('%s','%s') ON CONFLICT(id) DO UPDATE SET mode=excluded.mode;\n" "$id" "$mode" >> "$d/sql"
 done < "$d/slots"
 [ -s "$d/sql" ] || exit 1
+if tar -tzf "$d/input.tgz" | grep -qx portal.json;then
+ tar -xOzf "$d/input.tgz" portal.json > "$d/portal.json"
+ sh "$BP_HOME/save-theme" < "$d/portal.json"
+fi
 for key in "$d"/keys/*;do [ ! -f "$key" ] || cp "$key" "$BP_DATA/keys/";done
 db "BEGIN IMMEDIATE; UPDATE rate SET seconds=$sec,cents=$cents; $(cat "$d/sql") COMMIT;"
 if tar -xOzf "$d/input.tgz" bandwidth > "$d/bandwidth" 2>/dev/null;then
