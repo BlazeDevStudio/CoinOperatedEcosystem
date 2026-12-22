@@ -3,7 +3,7 @@ set -e
 . /usr/lib/blazepiso/common
 . /usr/share/libubox/jshn.sh
 design=$(cat)
-[ "${#design}" -le 4096 ] || exit 1
+[ "${#design}" -le 98304 ] || exit 1
 json_load "$design" || exit 1
 json_get_keys keys
 count=0
@@ -18,11 +18,13 @@ for key in $keys;do
   brand|tagline|coin_label|buy_label|voucher_label|details_title|footer)
    [ -n "$value" ] && [ "${#value}" -le 480 ] || exit 1
    if printf '%s' "$value" | LC_ALL=C grep -q '[[:cntrl:]]';then exit 1;fi;;
+  custom_html|custom_css) [ "${#value}" -le 8192 ] || exit 1;;
+  sound_open|sound_credit) [ -z "$value" ] || { [ "${#value}" -le 32791 ] && valid "$value" '^data:audio/mpeg;base64,[A-Za-z0-9+/]+={0,2}$'; } || exit 1;;
   *) exit 1;;
  esac
  count=$((count+1))
 done
-[ "$count" = 15 ] || exit 1
+for key in accent accent2 background text radius show_pause show_voucher show_details brand tagline coin_label buy_label voucher_label details_title footer;do json_get_type kind "$key";[ "$kind" = string ] || exit 1;done
 tmp=$(mktemp "$BP_DATA/portal.XXXXXX")
 trap 'rm -f "$tmp"' EXIT
 json_dump > "$tmp"

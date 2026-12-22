@@ -5,11 +5,16 @@ using System.Text.RegularExpressions;
 using System.Windows.Forms;
 namespace Blaze {
  internal static class Mapping {
+  public static string[] Devices(string info,string mode){
+   string prefix="slot_device="+mode+" ";
+   return (info??"").Split('\n').Where(l=>l.StartsWith(prefix,StringComparison.Ordinal)).Select(l=>l.Substring(prefix.Length).Trim()).Where(d=>d.Length>0).Distinct().ToArray();
+  }
+  public static readonly string[] Keys={"esp","serial","usb","gpio"};
+  public static readonly string[] Labels={"Wireless ESP8266","Onboard UART","USB serial","GPIO"};
   public static string Choose(string mode,string info){
    if(mode=="esp")return mode;
    var gpio=mode=="gpio";
-   var devices=Deploy.Value(info,gpio?"gpio":"serial").Split(new[]{' '},StringSplitOptions.RemoveEmptyEntries)
-    .Where(d=>gpio||((mode=="usb")==Regex.IsMatch(d,"/tty(USB|ACM)"))).Where(d=>d!="/dev/"+Deploy.Value(info,"console")).ToArray();
+   var devices=Devices(info,mode);
    if(devices.Length==0)throw new InvalidOperationException("No compatible "+mode+" device detected.");
    using(var form=new Form{Text="Coin-slot mapping",Size=new Size(435,gpio?450:260),StartPosition=FormStartPosition.CenterParent}){
     var flow=new FlowLayoutPanel{Dock=DockStyle.Fill,FlowDirection=FlowDirection.TopDown,WrapContents=false,Padding=new Padding(12)};form.Controls.Add(flow);

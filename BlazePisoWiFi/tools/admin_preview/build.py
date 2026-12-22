@@ -1,0 +1,48 @@
+from pathlib import Path
+import zipfile,tarfile,io,re,json
+def build(out):
+    d=Path(__file__).resolve().parent
+    with zipfile.ZipFile(out/"BlazePisoWiFi-Full.zip") as z,tarfile.open(fileobj=io.BytesIO(z.read("overlay.tar.gz"))) as t:
+     files={m.name[8:]:t.extractfile(m).read().decode() for m in t if m.isfile() and m.name.startswith("payload/") and not m.name.endswith(".hash")}
+    def script(s):return '<script>'+s+'</script>'
+    def literal(s):return json.dumps(s,ensure_ascii=False).replace('<','\\u003c')
+    def child(isDesigner):
+     h=files['customer/index.html'].replace('<link rel="stylesheet" href="/customer.css">','<style>'+files['customer/customer.css']+'</style>')
+     h=h.replace('<a class="operator" href="/admin/">Operator sign-in</a>','')
+     h=re.sub(r'<meta http-equiv="Content-Security-Policy"[^>]*>','',h)
+     s=files['customer/customer.js'];s=re.sub(r"const preview = [^;]*;","const preview = "+str(isDesigner).lower()+";",s)
+     s=s[:s.index('async function call(action)')]+'''async function call(action){return parent.guestCommand(action);}
+    '''+s[s.index('function renderStatus'):]
+     s=s.replace("event.origin!==location.origin || ",'').replace("fetch('/cgi-bin/theme',{cache:'no-store'}).then(r=>r.json()).then(applyDesign).catch(()=>{});","window.updatePublished=()=>{applyDesign(parent.demoTheme());refresh();};updatePublished();")
+     s=s.replace('byId(\'gateway\').textContent=location.hostname;',"""byId('gateway').textContent='12.6.20.1';""")
+     if not isDesigner:
+      h=h.replace('<output id="message"', '<button type="button" class="action" id="pulse">Simulate one coin</button><output id="message"')
+      s+="""\nbyId('pulse').onclick=async()=>{try{await call('pulse');await refresh();}catch(e){byId('message').textContent=e.message;}};"""
+     return h.replace('<script src="/customer.js"></script>',script(s))
+    h=files['admin/index.html'];s=files['admin/admin.js']
+    s=s[:s.index('async function command(body)')]+'async function command(body){return mockAdmin(body);}\n'+s[s.index('async function refresh()'):]
+    s=s.replace("el('edition').textContent='Blaze PisoWiFi Â· '+edition","el('edition').textContent='Full edition Â· Offline mock'")
+    accounts=files['admin/accounts.js'];accounts=re.sub(r" if\(location.protocol !== 'https:'\) \{.*?\n \}","",accounts,flags=re.S)
+    accounts=re.sub(r"  accountStatus.textContent = old === signedIn.*?\n  if\(old !== signedIn\)setTimeout\(loadAccounts,4500\);","  await loadAccounts();accountStatus.textContent='Saved for this tab. Signed in as '+actor;",accounts,flags=re.S)
+    designer=files['admin/designer.js'];start=designer.index('      const defaults=');end=designer.index('saved=JSON.parse',start)
+    designer=designer[:start]+'      factory={...factoryTheme};'+designer[end:]
+    designer=designer.replace("frame.src=stationBase+'/preview.html'","frame.srcdoc=designerHtml").replace(',location.origin);',",'*');")
+    h=h.replace('Station dashboard</title>','Interactive admin mock</title>')
+    h=h.replace('<link rel="stylesheet" href="/base.css"><link rel="stylesheet" href="/station.css">','''<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-src about:; img-src data:; media-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'"><style>'''+files['admin/base.css']+files['admin/station.css']+'''
+    .station header{gap:.5rem;flex-wrap:wrap}.station header span{margin-right:auto}#notes-button{background:#155f50;color:white;border-color:#155f50}
+    .station dialog{background:#fff;color:#172d2c;border:1px solid #bacdc4;border-radius:.7rem;width:min(32rem,94vw);padding:1.5rem}.station dialog::backdrop{background:#10292288}.station dialog h2{margin-top:0}.station dialog textarea{width:100%;min-height:8rem;font:inherit;padding:.7rem}.review-actions{display:flex;flex-wrap:wrap;gap:.6rem;margin:.8rem 0}.station #result{white-space:pre-wrap}
+    #customer iframe{display:block;width:min(100%,29rem);height:40rem;border:0;border-radius:1rem;background:#090e18}
+    .station aside .mock-controls{border:0;background:transparent;color:#ccdfd6;text-decoration:underline;align-self:flex-start;margin-top:1rem;font-size:.82rem}
+    #customer section p,.review-hint{color:#4a6055}#customer section h2{margin-top:0}.station [hidden]{display:none!important}
+    </style>''')
+    h=h.replace('<p class="device"','<button class="mock-controls" id="reset-demo">Reset demo data</button><p class="device"')
+    h=h.replace('<a href="#sessions">Sessions','<a href="#customer">Customer test</a><a href="#sessions">Sessions')
+    h=h.replace('<button id="refresh">','<button id="notes-button">Review notes</button><button id="refresh">')
+    h=h.replace('<a href="#rates">Set coin rate','<a href="#customer">Try a coin purchase</a><a href="#rates">Set coin rate')
+    h=h.replace('<article id="sessions"', '''<article id="customer" hidden><h1>Customer test</h1><section><p>Use the customer portal below. Select <b>Insert Coin</b>, open a slot, then select <b>Simulate one coin</b>. Check the resulting time, session and sale in the dashboard.</p><iframe id="guest-demo" title="Test customer portal"></iframe></section></article><article id="sessions"''')
+    h=h.replace('<h2>Revoke access</h2>','<h2>Revoke access</h2><p>Select a device in the table to fill its address.</p>')
+    h=h.replace('<form id="account-form">','<p class="review-hint">Try account changes with the demo login <b>admin</b> and password <b>review123</b>. Use invented passwords here. Demo accounts last for this tab until reload.</p><form id="account-form" autocomplete="off">').replace('autocomplete="current-password"','autocomplete="off"')
+    h=h.replace('</main>', '''<dialog id="notes-dialog"><h2>Review notes</h2><label><b id="note-page"></b><textarea id="note-input" placeholder="What is missing or should change on this screen?"></textarea></label><div class="review-actions"><button id="export-notes">Export all notes (.txt)</button><button id="close-notes">Done</button></div><output id="notes-status" aria-live="polite"></output></dialog></main>''')
+    scripts='const factoryTheme='+files['default-theme.json']+';\nconst guestHtml='+literal(child(False))+';\nconst designerHtml='+literal(child(True))+';\n'+(d/'state.js').read_text(encoding='utf-8-sig')+'\nfunction demoTheme(){return station.theme;}\n'+s+'\n'+files['admin/slots.js']+'\n'+accounts+'\n'+designer+'\n'+(d/'review.js').read_text(encoding='utf-8-sig')
+    h=h[:h.index('<script src="/admin.js">')]+script(scripts)+'</body></html>'
+    (out/'BlazePisoWiFi-Interactive-Admin.html').write_text(h,encoding='utf-8')

@@ -1,6 +1,7 @@
 """Build both router profiles, then optionally compile the firmware and Windows installer."""
 from pathlib import Path
 from controller_bundle import bundle
+from admin_preview.build import build as build_preview
 import argparse, re, hashlib, io, os, shutil, subprocess, tarfile, tempfile, zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -19,6 +20,7 @@ def package(edition, out, verifier=None):
         add("payload/"+name,"openwrt/"+name)
     for name in ("uninstall.sh","probe.sh","install.sh"):
         add(name, "openwrt/"+name)
+    add("payload/probe.sh","openwrt/probe.sh")
     add("payload/uninstall.sh","openwrt/uninstall.sh")
     for area,script,endpoint in (("customer","public-api","api"),("admin","admin-api","manage"),("controller","controller-api","event")):
         add("payload/"+area+"/cgi-bin/"+endpoint,"openwrt/"+script)
@@ -30,6 +32,7 @@ def package(edition, out, verifier=None):
     add("payload/default-theme.json","portal/default-theme.json")
     add("payload/customer/cgi-bin/theme","openwrt/public-theme")
     add("payload/customer/customer.css","portal/customer.css")
+    add("payload/admin/slots.js","portal/slots.js")
     add("payload/admin/accounts.js","portal/accounts.js")
     add("payload/admin/designer.js","portal/designer.js")
     for kind in ("customer","admin"):
@@ -75,6 +78,7 @@ def main():
     if verifier is not None and not re.fullmatch(rb'\$6\$[./0-9A-Za-z]{1,16}\$[./0-9A-Za-z]{86}',verifier):
         p.error('Invalid first-install verifier')
     for edition in ('Lite','Full'):package(edition,out,verifier)
+    build_preview(out)
     if args.esp_index and args.esp_downloads:bundle(ROOT,out,args.esp_index,args.esp_downloads)
     if args.packages_only:return
     firmware=out/'BlazePisoWiFi-ESP8266-RemoteCS.bin'

@@ -3,7 +3,31 @@ const preview = location.pathname.endsWith('/preview.html');
 let remaining = 0, paused = false, anchor = performance.now();
 let opening = false, activeWindow = '';
 
+const layoutRoot=document.querySelector('.shell');
+const components=new Map([...layoutRoot.children].map((node,i)=>[[ "header","purchase","coin-dialog","rates","session-controls","session-message",...(byId("voucher-panel")?["vouchers"]:[]),"details","footer" ][i],node]));
+let layoutText=null, eventSounds={};
+const customStyle=document.createElement('style');document.head.append(customStyle);
+function applyLayout(source){
+ if(source===layoutText)return;
+ layoutText=source;
+ const used=new Set(),out=document.createDocumentFragment(),tpl=document.createElement('template');
+ tpl.innerHTML=source;
+ function append(from,to){
+  if(from.nodeType===3){to.append(document.createTextNode(from.textContent));return;}
+  if(from.nodeType!==1)return;
+  const part=from.getAttribute('data-component');
+  if(components.has(part)){if(!used.has(part)){to.append(components.get(part));used.add(part);}return;}
+  if(!['DIV','SECTION','ARTICLE','P','H1','H2','H3','SPAN','B','STRONG','EM','SMALL','BR','UL','OL','LI','HR'].includes(from.tagName))return;
+  const node=document.createElement(from.localName);node.className=from.className;to.append(node);
+  for(const child of from.childNodes)append(child,node);
+ }
+ for(const child of tpl.content.childNodes)append(child,out);
+ for(const [part,node] of components)if(!used.has(part))out.append(node);
+ layoutRoot.replaceChildren(out);
+}
+function playCue(kind){const src=eventSounds[kind];if(src&&src.startsWith('data:audio/mpeg;base64,'))new Audio(src).play().catch(()=>{});}
 function applyDesign(theme) {
+  applyLayout(theme.custom_html||'');customStyle.textContent=theme.custom_css||'';eventSounds={open:theme.sound_open,credit:theme.sound_credit};
   for (const node of document.querySelectorAll('[data-theme]')) {
     if (typeof theme[node.dataset.theme] === 'string') node.textContent = theme[node.dataset.theme];
   }
@@ -47,6 +71,7 @@ async function refresh() {
       const token=activeWindow;
       const [state,value,seconds]=(await call('progress '+token)).split('|');
       if (token!==activeWindow) return;
+      if(state==='credited')playCue('credit');
       if(state==='waiting') byId('message').textContent='Please insert coin · '+value+'s remaining';
       else {
         byId('message').textContent=state==='credited' ? '₱'+(Number(value)/100).toFixed(2)+' received · '+seconds+' seconds credited' : 'Coin window closed';
@@ -65,7 +90,7 @@ async function openWindow() {
   finally { opening=false; await refresh(); }
 }
 byId('insert').onclick = () => {
-  byId('coin-panel').showModal();
+  byId('coin-panel').showModal();playCue('open');
   if (byId('slot').options.length===1 && !activeWindow) openWindow();
 };
 byId('coin-panel').querySelector('.close').onclick = () => byId('coin-panel').close();

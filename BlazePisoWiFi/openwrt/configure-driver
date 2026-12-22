@@ -3,6 +3,7 @@ set -eu
 . /usr/lib/blazepiso/common
 id=$1;shift;slot_id "$id" || exit 1
 [ "$(cat "$BP_HOME/edition")" = Full ] || [ "$id" = slot1 ] || exit 1
+exec 8>"$BP_DATA/slot-config.lock";flock -x 8
 mode=$1
 case "$mode" in
  usb|serial)
@@ -22,10 +23,21 @@ case "$mode" in
  esp) [ "$#" = 1 ] || exit 1;;
  *) exit 1;;
 esac
-if [ -f "$BP_DATA/drivers/.$id.pending" ] || [ -n "$(db "SELECT id FROM slot WHERE id='$id' AND until_at>unixepoch()")" ];then echo 'Settle the active coin window before changing driver';exit 1;fi
-if [ "$mode" = esp ];then rm -f "$BP_DATA/drivers/$id";else
- printf '%s\n' "$*" > "$BP_DATA/drivers/$id.new";mv "$BP_DATA/drivers/$id.new" "$BP_DATA/drivers/$id"
+active=$(db "SELECT id FROM slot WHERE id='$id' AND until_at>unixepoch()") || exit 1
+if [ -f "$BP_DATA/drivers/.$id.pending" ] || [ -n "$active" ];then echo 'Settle the active coin window before changing driver';exit 1;fi
+if [ "$mode" = esp ] && [ ! -s "$BP_DATA/keys/$id" ];then
+ openssl rand -hex 32 > "$BP_DATA/keys/.$id.new" && mv "$BP_DATA/keys/.$id.new" "$BP_DATA/keys/$id"
 fi
+spec="$BP_DATA/drivers/$id"
+for other in "$BP_DATA"/drivers/*;do
+ [ -f "$other" ] && [ "$other" != "$spec" ] && [ "$mode" != esp ] || continue
+ read -r kind dev line edge inhibit rest < "$other" || exit 1
+ [ "$dev" = "$2" ] || continue
+ if [ "$mode" != gpio ] || [ "$3" = "$line" ] || [ "$3" = "$inhibit" ] || [ "$5" = "$line" ] || [ "$5" = "$inhibit" ];then echo 'Device or line belongs to another slot';exit 1;fi
+done
+if [ "$mode" != esp ];then printf '%s\n' "$*" > "$BP_DATA/drivers/.$id.new";fi
 db "INSERT INTO slot(id,mode) VALUES('$id','$mode') ON CONFLICT(id) DO UPDATE SET mode=excluded.mode"
-/etc/init.d/blazepiso restart
+if [ "$mode" = esp ];then rm -f "$spec";else mv "$BP_DATA/drivers/.$id.new" "$spec";fi
+rm -f "/tmp/blazepiso-health/$id"
+/etc/init.d/blazepiso start 8>&-
 echo "Configured $id ($mode)"

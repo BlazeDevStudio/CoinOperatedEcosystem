@@ -1,4 +1,4 @@
-# Blaze PisoWiFi 0.7.0-lab.4
+# Blaze PisoWiFi 0.7.0-lab.5
 
 ## Install
 
@@ -57,3 +57,17 @@ Use the official [esptool 5.1.0 Windows amd64 distribution](https://github.com/e
 The earlier Python bridge and its historical receipt format served as design references. This product uses its own BP1 event protocol on both ends. Historical INTERCON and JuanFi installations must use matching firmware or an explicitly compatible adapter.
 
 For an owner build, pass `--initial-admin-verifier PATH` with a private SHA512-crypt first-install verifier. Keep that input outside version control.
+
+## Portal source and sound
+
+Under **Portal designer**, open **HTML and CSS source**. Load the component layout and arrange the live controls. Use headings, sections, text and classes for your own markup. Purchase, session and voucher controls retain their original event handlers. The CSS editor styles the customer page. Open **Customer sounds** to choose MP3 cues for opening the coin window and receiving confirmed credit. Each accepts up to 24 KiB. HTML and CSS each accept 8 KiB. Publish saves all fields together. Settings backup includes them. Browser playback permissions still apply.
+
+## Choosing a controller
+
+Connect first. The Windows installer shows the wireless remote option plus compatible devices found by the authenticated router probe. An enumerated USB serial bridge, a dedicated onboard UART with stty, or a GPIO character device with the supported libgpiod v1 utilities and unused lines enables the corresponding option. In the dashboard open **Coin slots**, select **Detect connections**, choose a device and enter its mapping. Active coin windows or pending local events must settle before switching. Repair preserves the configured slot mapping.
+
+## Universal Wireless Board v03
+
+Connect to the ESP setup AP. Enter the router address, slot and pairing key. Enter verified Coin In and cutoff GPIOs, input edge and the level that enables the acceptor. The recording shows D6/GPIO12 for coin and D7/GPIO13 active-high for the relay on one controller. Verify that the actual carrier keeps the load disabled through reset and loss of ESP power. The ESP pins carry logic signals. Espressif specifies a maximum high input of 3.6 V. Check the LCD backpack pull-ups and input/output levels before connecting. [ESP8266EX electrical characteristics](https://documentation.espressif.com/0a-esp8266ex_datasheet_en.pdf)
+
+Expand **Universal Wireless Board v03 peripherals**. The optional HD44780 character display supports the common PCF8574-family backpack with P0 RS, P1 RW, P2 enable, P3 backlight and P4-P7 data. Choose 16x2 or 20x4. Enter verified SDA/SCL GPIOs and the decimal I2C address (39 for 0x27). An optional active-low button cycles display pages. A verified lamp control supports manual on/off in the setup page. A separate indicator follows the coin window. Pin assignments must be distinct. The reset connector remains a hardware reset. New and legacy physical mappings require explicit confirmation before this firmware drives outputs. Keep the LCD and any unverified accessory disabled during setup.

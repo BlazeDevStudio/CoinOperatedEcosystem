@@ -10,7 +10,7 @@ if [ "${HTTPS:-}" = on ] && [ "${SERVER_PORT:-}" = 8448 ];then
 else
  valid "$admin_key" '^[0-9a-f]{64}$' && [ "${REMOTE_ADDR:-}" = 127.0.0.1 ] && [ "${HTTP_AUTHORIZATION:-}" = "Bearer $admin_key" ] || deny
 fi
-read_post 4096 || deny
+read_post 98304 || deny
 case "$body" in accounts|'accounts '*) printf '%s\n' "$body" | sh "$BP_HOME/accounts";exit;;esac
 IFS=' '; set -- $body
 full() { [ "$(cat "$BP_HOME/edition")" = Full ] || deny 'Full edition required'; }
@@ -31,13 +31,15 @@ case "${1:-}" in
  history) full; r=$(db "SELECT datetime(stamp,'unixepoch'),slot,pulses,cents,seconds FROM receipt ORDER BY seq DESC LIMIT 200") || deny; reply "$r";;
  daily) full; r=$(db "SELECT date(stamp,'unixepoch'),count(*),sum(cents) FROM receipt GROUP BY 1 ORDER BY 1 DESC LIMIT 90") || deny; reply "$r";;
  voucher) full; uint "${2:-}" 2592000 || deny; code=$(random_hex); hex32 "$code" || deny; db "INSERT INTO voucher(code,seconds) VALUES('$code',$2)" || deny; reply "$code";;
+ slot-devices) r=$(sh "$BP_HOME/probe.sh" slots) || deny;reply "$r";;
+ map-slot) shift; [ "$#" -ge 2 ] || deny
+   result=$(sh "$BP_HOME/configure-driver" "$@" 2>&1) || deny "${result:-Mapping unavailable}"
+   if [ "$2" = esp ];then reply "$(cat "$BP_DATA/keys/$1")";fi;reply "$result";;
  pair) slot_id "${2:-}" || deny; mode=${3:-esp}; case "$mode" in esp|serial|usb|gpio);; *) deny;; esac
    if [ "$(cat "$BP_HOME/edition")" != Full ] && [ "$2" != slot1 ];then deny 'Lite uses slot1';fi
-   [ "$mode" = esp ] || [ -f "$BP_DATA/drivers/$2" ] || deny 'Configure and verify the local driver first'
-   if [ "$mode" = esp ] && [ ! -s "$BP_DATA/keys/$2" ];then
-    k=$(openssl rand -hex 32) || deny; (set -C; printf '%s\n' "$k" > "$BP_DATA/keys/$2") || deny; fi
-   db "INSERT INTO slot(id,mode) VALUES('$2','$mode') ON CONFLICT(id) DO UPDATE SET mode=excluded.mode WHERE target IS NULL" || deny
-   if [ "$mode" = esp ];then reply "$(cat "$BP_DATA/keys/$2")";else reply Saved;fi;;
+   [ "$mode" = esp ] || deny 'Use the device mapping form'
+   [ "$(db "SELECT mode FROM slot WHERE id='$2'")" = esp ] || deny 'Configure this remote slot first'
+   reply "$(cat "$BP_DATA/keys/$2")";;
  bandwidth) total=${2:-};per=${3:-0}
    for v in "$total" "$per";do [ "$v" = 0 ] || uint "$v" 1000000 || deny;done
    [ "$per" = 0 ] || full

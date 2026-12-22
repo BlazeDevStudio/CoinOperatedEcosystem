@@ -280,13 +280,15 @@ int jsonInt(const String&r,const String&k,int def){
 
 void writeLogical(int pin,bool on,bool activeHigh){ digitalWrite(pin,(on==activeHigh)?HIGH:LOW); }
 
+#include "BoardPeripherals.h"
+
 void configureRuntimePins(int coinPin,int relayPin){
   if(!validRuntimePins(coinPin,relayPin)){
     runtimePinConfigValid=false;
     Serial.println("CRITICAL: refusing invalid runtime GPIO tuple before pinMode; outputs remain denied.");
     return;
   }
-  if(runRelayPin!=relayPin) writeLogical(runRelayPin,false,runRelayActiveHigh);
+
   runCoinPin=coinPin; runRelayPin=relayPin;
   // Preload logical OFF before enabling either output driver.
   writeLogical(runRelayPin,false,runRelayActiveHigh);
@@ -399,11 +401,22 @@ void setupPortal(){
       "Password <input name=p type=password><br>Server <input name=server value='"+String(cfg.server)+"'><br>"
       "Vendo key <input name=k type=password><br>ID <input name=id value='"+String(cfg.id)+"'><br>"
       "Coin In GPIO <input name=coin inputmode=numeric required><br>"
-      "Enable / cutoff GPIO <input name=relay inputmode=numeric required><br>Coin In edge <select name=edge required><option value=''>Select measured edge</option><option>falling</option><option>rising</option></select><br>Debounce ms <input name=deb value=40><br>Group ms <input name=group value=400><br><label><input type=checkbox name=low>Enable active low</label><br><label><input type=checkbox name=init>Initialize a blank controller filesystem</label><br><button>Save & reboot</button></form>"
+      "Enable / cutoff GPIO <input name=relay inputmode=numeric required><br>Coin In edge <select name=edge required><option value=''>Select measured edge</option><option>falling</option><option>rising</option></select><br>Debounce ms <input name=deb value=40><br>Group ms <input name=group value=400><br><br>Measured acceptor enabled level <select name=drive required><option value=''>Choose measured level</option><option value='1'>High enables</option><option value='0'>Low enables</option></select>"
+      "<details><summary>Universal Wireless Board v03 peripherals</summary><p>Recorded mapping: D6=GPIO12 coin, D7=GPIO13 enable. Confirm on your board. Enter GPIO numbers. Leave unused peripherals blank.</p>"
+      "LCD <select name=lcd><option value='off'>Disabled</option><option>16x2</option><option>20x4</option></select> PCF8574 address (decimal) <input name=addr value=39> SDA GPIO <input name=sda> SCL GPIO <input name=scl>"
+      "<br>Display page button GPIO (active low to ground) <input name=button> Night lamp control GPIO <input name=lamp> Lamp active level <select name=lampHigh><option value=''>Select</option><option>0</option><option>1</option></select>"
+      "<br>Insert indicator GPIO <input name=indicator> Indicator active level <select name=indicatorHigh><option value=''>Select</option><option>0</option><option>1</option></select></details>"
+      "<label><input type=checkbox name=confirmed required> I verified logic levels, separate load power, pin routing and disabled state at reset.</label><label><input type=checkbox name=init>Initialize a blank controller filesystem</label><br><button>Save & reboot</button></form>"
       "<p>STA: "+WiFi.localIP().toString()+"</p>";
+    if(peripheralsOn && board.lamp>=0)h+="<form method=POST action=/lamp><button name=on value=1>Lamp on</button><button name=on value=0>Lamp off</button></form>";
     web.send(200,"text/html",h);
   });
 
+  web.on("/lamp",HTTP_POST,[](){
+    if(!setupApOn||web.client().localIP()!=WiFi.softAPIP()||web.hostHeader()!=WiFi.softAPIP().toString()||!web.authenticate("admin",cfg.apPass)){web.requestAuthentication();return;}
+    if(!peripheralsOn||board.lamp<0){web.send(409);return;}
+    nightOn=web.arg("on")=="1";web.send(200,"text/plain",nightOn?"Lamp on":"Lamp off");
+  });
   web.on("/save",HTTP_POST,[](){
     if(!setupApOn || web.client().localIP()!=WiFi.softAPIP() || web.hostHeader()!=WiFi.softAPIP().toString() ||
        !web.authenticate("admin",cfg.apPass)){web.requestAuthentication();return;}
@@ -425,6 +438,18 @@ void setupPortal(){
       web.send(400,"text/plain","GPIO values must be whole decimal pins with a safe ESP8266 Coin In / Enable mapping. Settings were NOT saved.");
       return;
     }
+    BoardSetup next={coinPin,relayPin,web.arg("edge")=="falling",web.arg("drive")=="1",debounce,group,-1,-1,0,16,2,-1,-1,0,-1,0};
+    bool ok=web.hasArg("confirmed")&&(web.arg("drive")=="0"||web.arg("drive")=="1");
+    if(web.arg("lcd")!="off"){
+      next.columns=web.arg("lcd")=="20x4"?20:16;next.rows=next.columns==20?4:2;
+      ok=ok&&(web.arg("lcd")=="16x2"||web.arg("lcd")=="20x4")&&parseGpioNumber(web.arg("addr").c_str(),63,next.address)&&
+         parseGpioNumber(web.arg("sda").c_str(),16,next.sda)&&parseGpioNumber(web.arg("scl").c_str(),16,next.scl);
+    }
+    auto optionalPin=[&](const char* field,int &value){return !web.arg(field).length()||parseGpioNumber(web.arg(field).c_str(),16,value);};
+    ok=ok&&optionalPin("button",next.button)&&optionalPin("lamp",next.lamp)&&optionalPin("indicator",next.indicator);
+    if(next.lamp>=0)ok=ok&&parseGpioNumber(web.arg("lampHigh").c_str(),1,next.lampHigh);
+    if(next.indicator>=0)ok=ok&&parseGpioNumber(web.arg("indicatorHigh").c_str(),1,next.indicatorHigh);
+    if(!ok||!next.valid()){web.send(400,"text/plain","Check GPIO conflicts, LCD backpack address and measured active levels.");return;}
     if(!verifyWifi(newSsid,newPass)){
       web.send(400,"text/plain","Wi-Fi verification failed. Settings were NOT saved. Setup mode remains active.");
       if(strlen(cfg.ssid))WiFi.begin(cfg.ssid,cfg.pass); startSetupAp(); return;
@@ -435,10 +460,7 @@ void setupPortal(){
     if(!fsReady){
       if(!web.hasArg("init") || !LittleFS.format() || !LittleFS.begin()){web.send(409,"text/plain","Initialize blank storage explicitly");return;}
     }
-    File timing=LittleFS.open("/timing","w");
-    if(!timing){web.send(500);return;}
-    timing.printf("%d %d %d",debounce,group,web.hasArg("low")?0:1);timing.close();
-    File map=LittleFS.open("/physical-pin-map","w");if(!map){web.send(500);return;}map.print("configured");map.close();
+    if(!next.save()){web.send(500,"text/plain","Board settings could not be saved.");return;}
     saveCfg();web.send(200,"text/plain","Wi-Fi verified and settings saved. Rebooting...");delay(700);ESP.restart();
   });
   web.begin();
@@ -590,16 +612,11 @@ void setup(){
     cfg.coinPin=4;cfg.insertLedPin=14;cfg.relayPin=5;cfg.coinActiveLow=1;
   }
   runCoinPin=cfg.coinPin;runLedPin=cfg.insertLedPin;runRelayPin=cfg.relayPin;runCoinActiveLow=cfg.coinActiveLow;
-  if(fsReady && LittleFS.exists("/timing")){
-    File t=LittleFS.open("/timing","r");
-    int debounce=t.parseInt(),group=t.parseInt(),high=t.parseInt();
-    if(debounce>=1 && debounce<=250 && group>debounce && group<=2000 && (high==0||high==1)){
-      runDebounceMs=debounce;runPulseGroupMs=group;runRelayActiveHigh=high!=0;
-    }else runtimePinConfigValid=false;
-    t.close();
+  benchOnly=!fsReady||!board.load()||board.coin!=cfg.coinPin||board.enable!=cfg.relayPin||board.edgeLow!=cfg.coinActiveLow;
+  if(!benchOnly && runtimePinConfigValid && cfg.key[0]){
+    runDebounceMs=board.debounce;runPulseGroupMs=board.group;runRelayActiveHigh=board.enableHigh;
+    configureRuntimePins(runCoinPin,runRelayPin);beginPeripherals();
   }
-  benchOnly=!fsReady || !LittleFS.exists("/physical-pin-map");
-  if(!benchOnly && runtimePinConfigValid && cfg.key[0])configureRuntimePins(runCoinPin,runRelayPin);
   denyRemoteControl();
   if(!runtimePinConfigValid){
     failClosedCoinCapture("CRITICAL: stored GPIO configuration invalid; coin interrupt not attached; admission disabled.");
@@ -666,6 +683,7 @@ void serviceConsole(){
 }
 
 void loop(){
+  updatePeripherals();
   serviceConsole();
   processCapturedCoinPulses();
   web.handleClient();

@@ -18,7 +18,7 @@ case "$auth" in 'Basic '*) ;; *) challenge;; esac
 valid "${auth#Basic }" '^[A-Za-z0-9+/=]{1,255}$' || challenge
 case "$REQUEST_METHOD" in
  GET) [ "${QUERY_STRING:-}" = login ] || deny;body=theme;;
- POST) [ "${CONTENT_TYPE:-}" = application/vnd.blazepiso.command ] && read_post 4096 || deny;;
+ POST) [ "${CONTENT_TYPE:-}" = application/vnd.blazepiso.command ] && read_post 98304 || deny;;
  *) deny;;
 esac
 guest_ip=$(uci -q get network.bpz.ipaddr)
@@ -30,7 +30,7 @@ cert="$BP_DATA/web/$guest_ip/server.crt"
 } | openssl s_client -quiet -verify_return_error -verify_ip "$guest_ip" -CAfile "$cert" -connect "$guest_ip:8448" 2>/dev/null |
  awk -v login="$REQUEST_METHOD" '
  NR==1 {status=$2;next}
- headers && status==200 && login=="POST" {print;next}
+ headers && (status==200 || status==403) && login=="POST" {print;next}
  !headers && /^\r?$/ {
    headers=1
    if(status==401)printf "Status: 401 Unauthorized\r\nWWW-Authenticate: Basic realm=\"Blaze PisoWiFi\"\r\n"

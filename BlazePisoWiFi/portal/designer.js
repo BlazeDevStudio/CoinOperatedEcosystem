@@ -2,14 +2,27 @@
   const form=el('theme-form'), frame=el('theme-preview'), msg=el('theme-status');
   const labels={brand:'Hotspot name',tagline:'Announcement',accent:'Primary color',accent2:'Secondary color',background:'Background',text:'Text color',radius:'Corner radius',coin_label:'Insert coin label',buy_label:'Rates label',voucher_label:'Voucher label',details_title:'Details heading',footer:'Footer',show_details:'Show connection details',show_pause:'Show pause and resume',show_voucher:'Show vouchers (Full)'};
   const palettes={Blue:['#286bf3','#66c8ff'],Lime:['#397817','#acf556'],Pink:['#ac286c','#ffa4d7'],Red:['#b6263f','#ff9ca6']};
-  let saved, factory, loading=false;
+  let saved, factory, loading=false, sounds={};
+  for(const key of ['sound_open','sound_credit']){
+    const input=el(key);
+    input.onchange=async()=>{
+      const file=input.files[0];if(!file)return;
+      if(file.size>24576){msg.textContent='Choose an MP3 of 24 KiB or less.';input.value='';return;}
+      const bytes=new Uint8Array(await file.arrayBuffer());
+      sounds[key]='data:audio/mpeg;base64,'+btoa(String.fromCharCode(...bytes));preview();msg.textContent='Sound ready to preview';
+    };
+    el(key+'-play').onclick=()=>{if(sounds[key])new Audio(sounds[key]).play().catch(()=>msg.textContent='Cannot play this MP3.');else msg.textContent='Choose a sound first.';};
+    el(key+'-clear').onclick=()=>{sounds[key]='';input.value='';preview();msg.textContent='Sound removed from draft';};
+  }
+  el('layout-example').onclick=()=>{el('custom_html').value=['header','purchase','coin-dialog','rates','session-controls','session-message','vouchers','details','footer'].map(k=>'<div data-component="'+k+'"></div>').join('\n');preview();};
   function values(){
     const theme={};
     for(const key of Object.keys(labels)){
       const field=form.elements[key];
       theme[key]=field.type==='checkbox'?(field.checked?'1':'0'):field.value;
     }
-    return theme;
+    for(const key of ['custom_html','custom_css'])theme[key]=el(key).value;
+    return Object.assign(theme,sounds);
   }
   function preview(){
     if (!saved || !frame.contentWindow) return;
@@ -17,6 +30,9 @@
     frame.contentWindow.postMessage({type:'blazePreview',theme:values(),rate:el('seconds').value+'|'+el('cents').value,gateway},location.origin);
   }
   function fill(theme){
+    for(const key of ['custom_html','custom_css'])el(key).value=theme[key]||'';
+    sounds={sound_open:theme.sound_open||'',sound_credit:theme.sound_credit||''};
+    for(const key of Object.keys(sounds))el(key).value='';
     for(const key of Object.keys(labels)){
       const field=form.elements[key];
       if(field.type==='checkbox') field.checked=theme[key]==='1';

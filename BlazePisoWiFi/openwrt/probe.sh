@@ -1,6 +1,24 @@
 #!/bin/sh
 set -eu
 [ -f /etc/openwrt_release ] && [ "$(id -u)" = 0 ] || { echo 'Authenticated OpenWrt root required'; exit 1; }
+slot_capabilities() {
+ echo 'esp wireless'
+ if command -v stty >/dev/null;then
+  for dev in /dev/ttyS* /dev/ttyAMA* /dev/ttyUSB* /dev/ttyACM*;do
+   name=${dev##*/};[ -c "$dev" ] && [ -e "/sys/class/tty/$name/device" ] || continue
+   grep -wq "$name" /sys/class/tty/console/active 2>/dev/null && continue
+   grep -Eq "(console=$name([, ]|$)|^$name::)" /proc/cmdline /etc/inittab 2>/dev/null && continue
+   case "$name" in ttyS*) grep -Eq "^${name#ttyS}: uart:unknown" /proc/tty/driver/serial 2>/dev/null && continue;;esac
+   case "$name" in ttyUSB*|ttyACM*) echo "usb $dev";;*) echo "serial $dev";;esac
+  done
+ fi
+ if command -v gpioinfo >/dev/null && command -v gpioset >/dev/null && gpiomon --version 2>/dev/null | grep -q ' v1\.';then
+  for chip in /dev/gpiochip*;do [ -c "$chip" ] && gpioinfo "${chip##*/}" 2>/dev/null | awk '/line[[:space:]]+[0-9]+:.*unused/{n++}END{exit n<2}' && echo "gpio $chip";done
+ fi
+ return 0
+}
+if [ "${1:-}" = slots ];then slot_capabilities;exit;fi
+slot_capabilities | while read -r mode device;do echo "slot_device=$mode $device";done
 . /etc/openwrt_release
 echo "release=$DISTRIB_RELEASE"
 echo "architecture=$(uname -m)"; echo "kernel=$(uname -r)"
@@ -38,3 +56,6 @@ echo "ipv4=$(ip -4 -o addr show | awk '{print $2,$4}' | tr '\n' ';')"
 echo "flash_map=$(cat /proc/mtd 2>/dev/null | tr '\n' ';' || true)"
 
 echo "guest_address=$(uci -q get network.bpz.ipaddr || true)"
+if [ -f /etc/blazepiso/owned ] && command -v sqlite3 >/dev/null;then
+ echo "current_slot_mode=$(sqlite3 /etc/blazepiso/ledger.db "SELECT mode FROM slot WHERE id='slot1'" 2>/dev/null || true)"
+fi

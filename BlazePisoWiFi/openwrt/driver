@@ -4,6 +4,7 @@ set -efu
 spec=$1; id=${spec##*/}; slot_id "$id" || exit 1
 # Root-owned file: one line of fixed fields, never sourced as shell code.
 read -r mode device rate edge inhibit polarity debounce group < "$spec"
+[ "$(db "SELECT mode FROM slot WHERE id='$id'")" = "$mode" ] || exit 1
 case "$mode" in
  serial|usb)
   case "$device" in /dev/ttyUSB[0-9]*|/dev/ttyACM[0-9]*|/dev/ttyS[0-9]*|/dev/ttyAMA[0-9]*) ;; *) exit 1;; esac

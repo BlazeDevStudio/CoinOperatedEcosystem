@@ -48,37 +48,55 @@ namespace Blaze {
   readonly ComboBox adapters=new ComboBox(),hosts=new ComboBox(),edition=new ComboBox(),modes=new ComboBox();
   readonly TextBox password=new TextBox(),log=new TextBox();
   readonly FlowLayoutPanel actions=new FlowLayoutPanel(), fields=new FlowLayoutPanel();
+  readonly FlowLayoutPanel primary=new FlowLayoutPanel(),maintenance=new FlowLayoutPanel(),controller=new FlowLayoutPanel();
   readonly Label status=new Label();readonly ProgressBar progress=new ProgressBar();
   Route route; string pin,verifiedAddress,capabilities;CancellationTokenSource active,tunnel;
   public Window(){
-   Text="Blaze PisoWiFi Installer";ClientSize=new Size(790,615);MinimumSize=new Size(700,540);AutoScaleMode=AutoScaleMode.Dpi;Font=new Font("Segoe UI",10);
+   Text="Blaze PisoWiFi Installer";BackColor=Color.FromArgb(240,245,243);ClientSize=new Size(915,700);MinimumSize=new Size(760,620);AutoScaleMode=AutoScaleMode.Dpi;Font=new Font("Segoe UI",10);
    var grid=new TableLayoutPanel{Dock=DockStyle.Fill,Padding=new Padding(18),RowCount=7,ColumnCount=1};Controls.Add(grid);
-   grid.RowStyles.Add(new RowStyle(SizeType.Absolute,47));grid.Controls.Add(new Label{Text="Blaze PisoWiFi",AutoSize=true,Font=new Font("Segoe UI",21,FontStyle.Bold)});
+   grid.RowStyles.Add(new RowStyle(SizeType.Absolute,88));
+   var banner=new Panel{Dock=DockStyle.Fill,BackColor=Color.FromArgb(19,57,48),Padding=new Padding(16,8,16,8)};
+   banner.Controls.Add(new Label{Dock=DockStyle.Bottom,Text="Router installation  /  Controller setup",ForeColor=Color.FromArgb(185,222,205),Height=24});
+   banner.Controls.Add(new Label{Dock=DockStyle.Top,Text="Blaze PisoWiFi",ForeColor=Color.White,Font=new Font("Segoe UI",21,FontStyle.Bold),Height=40});grid.Controls.Add(banner);
    fields.Dock=DockStyle.Fill;fields.AutoScroll=true;grid.RowStyles.Add(new RowStyle(SizeType.Absolute,180));grid.Controls.Add(fields);
    Field("Network adapter",adapters,360);Field("Router address",hosts,165);password.UseSystemPasswordChar=true;Field("Root password",password,170);
    edition.Items.AddRange(new object[]{"Lite","Full"});edition.SelectedIndex=0;Field("Edition",edition,85);
-   modes.Items.AddRange(new object[]{"Wireless ESP8266","Onboard UART","USB serial","GPIO"});modes.SelectedIndex=0;Field("Coin slot",modes,160);
+   Field("Detected coin-slot connection",modes,224);SetModes(null);
    foreach(var a in Adapter.All().OrderByDescending(x=>x.Name.ToLower().Contains("usb")))adapters.Items.Add(a);
    if(adapters.Items.Count>0)adapters.SelectedIndex=0;
    foreach(var c in new[]{adapters,edition,modes})c.DropDownStyle=ComboBoxStyle.DropDownList;
-   actions.Dock=DockStyle.Fill;actions.AutoScroll=true;grid.RowStyles.Add(new RowStyle(SizeType.Absolute,126));grid.Controls.Add(actions);
+   actions.Dock=DockStyle.Fill;actions.AutoScroll=true;grid.RowStyles.Add(new RowStyle(SizeType.Absolute,190));grid.Controls.Add(actions);
+   actions.WrapContents=false;actions.FlowDirection=FlowDirection.LeftToRight;
+   Group("Installation",primary,265);Group("Station maintenance",maintenance,342);Group("Controllers",controller,186);
+
    Button("Discover",Discover);Button("Connect",Connect);Button("Install / Update",Install);Button("Verify",Verify);Button("Dashboard",Dashboard);Button("Web login",WebLogin);
-   Button("Repair",Install);Button("Set slot",async ()=>{NeedRouter();string mode=new[]{"esp","serial","usb","gpio"}[modes.SelectedIndex];string spec=Mapping.Choose(mode,capabilities);Log(await Cmd("sh /usr/lib/blazepiso/configure-driver slot1 "+spec));});Button("Uninstall",Remove);Button("Backup",Backup);Button("Restore settings",Restore);Button("ESP8266 setup",()=>{using(var dialog=new ControllerSetup())dialog.ShowDialog(this);return Task.FromResult(0);});
-   var cancel=new Button{Text="Cancel",AutoSize=true};cancel.Click+=(s,e)=>{if(active!=null)active.Cancel();};actions.Controls.Add(cancel);
-   var save=new Button{Text="Export log",AutoSize=true};save.Click+=(s,e)=>{using(var d=new SaveFileDialog{FileName="Blaze-install.log"})if(d.ShowDialog()==DialogResult.OK)File.WriteAllText(d.FileName,log.Text);};actions.Controls.Add(save);
-   var toggle=new Button{Text="Show / hide log",AutoSize=true};toggle.Click+=(s,e)=>log.Visible=!log.Visible;actions.Controls.Add(toggle);
+   Button("Repair",Repair);Button("Set slot",async ()=>{NeedRouter();string mode=SelectedMode();string spec=Mapping.Choose(mode,capabilities);Log(await Cmd("sh /usr/lib/blazepiso/configure-driver slot1 "+spec));});Button("Uninstall",Remove);Button("Backup",Backup);Button("Restore settings",Restore);Button("ESP8266 setup",()=>{using(var dialog=new ControllerSetup())dialog.ShowDialog(this);return Task.FromResult(0);});
+   var cancel=new Button{Text="Cancel",AutoSize=true};cancel.Click+=(s,e)=>{if(active!=null)active.Cancel();};maintenance.Controls.Add(cancel);
+   var save=new Button{Text="Export log",AutoSize=true};save.Click+=(s,e)=>{using(var d=new SaveFileDialog{FileName="Blaze-install.log"})if(d.ShowDialog()==DialogResult.OK)File.WriteAllText(d.FileName,log.Text);};maintenance.Controls.Add(save);
+   var toggle=new Button{Text="Show / hide log",AutoSize=true};toggle.Click+=(s,e)=>log.Visible=!log.Visible;maintenance.Controls.Add(toggle);
    grid.RowStyles.Add(new RowStyle(SizeType.Absolute,28));status.Dock=DockStyle.Fill;status.Text="Select the adapter connected to the test router.";grid.Controls.Add(status);
    grid.RowStyles.Add(new RowStyle(SizeType.Absolute,12));progress.Dock=DockStyle.Fill;grid.Controls.Add(progress);
    grid.RowStyles.Add(new RowStyle(SizeType.Percent,100));log.Multiline=true;log.ReadOnly=true;log.ScrollBars=ScrollBars.Vertical;log.Dock=DockStyle.Fill;grid.Controls.Add(log);
    hosts.TextChanged+=(s,e)=>Reset();adapters.SelectedIndexChanged+=(s,e)=>Reset();
    FormClosing+=(s,e)=>{if(active!=null)active.Cancel();Reset();};
   }
+  void Group(string title,FlowLayoutPanel body,int width){
+   var card=new GroupBox{Text=title,Width=width,Height=165,Padding=new Padding(7),ForeColor=Color.FromArgb(28,81,63),BackColor=Color.White};
+   body.Dock=DockStyle.Fill;body.AutoScroll=true;card.Controls.Add(body);actions.Controls.Add(card);
+  }
   void Field(string label,Control c,int width){var box=new FlowLayoutPanel{FlowDirection=FlowDirection.TopDown,WrapContents=false,Width=width+8,Height=70};box.Controls.Add(new Label{Text=label,AutoSize=true});c.Width=width;box.Controls.Add(c);fields.Controls.Add(box);}
-  void Button(string label,Func<Task> handler){var b=new Button{Text=label,AutoSize=true};actions.Controls.Add(b);b.Click+=async (s,e)=>{
+  void Button(string label,Func<Task> handler){var b=new Button{Text=label,AutoSize=true,FlatStyle=FlatStyle.Flat,Padding=new Padding(7,3,7,3),BackColor=label=="Connect"||label=="Install / Update"?Color.FromArgb(28,98,77):Color.White,ForeColor=label=="Connect"||label=="Install / Update"?Color.White:Color.FromArgb(29,61,50)};b.FlatAppearance.BorderColor=Color.FromArgb(166,194,181);var group=label=="Set slot"||label=="ESP8266 setup"?controller:new[]{"Discover","Connect","Install / Update","Verify","Dashboard","Web login"}.Contains(label)?primary:maintenance;group.Controls.Add(b);b.Click+=async (s,e)=>{
    if(active!=null)return;active=new CancellationTokenSource();progress.Style=ProgressBarStyle.Marquee;fields.Enabled=false;status.Text=label+"…";
    try{await handler();Log(label+" completed.");}catch(Exception ex){Log(ex is OperationCanceledException?"Cancelled. Reconnect and verify router state.":ex.Message);}finally{active.Dispose();active=null;progress.Style=ProgressBarStyle.Blocks;fields.Enabled=true;}
   };}
-  void Reset(){if(tunnel!=null){tunnel.Cancel();tunnel=null;}if(route!=null)route.Dispose();route=null;pin=null;verifiedAddress=null;}
+  void SetModes(string info){
+   modes.Items.Clear();
+   for(int i=0;i<Mapping.Keys.Length;i++)if(Mapping.Devices(info,Mapping.Keys[i]).Length>0)modes.Items.Add(Mapping.Labels[i]);
+   modes.Enabled=modes.Items.Count>0;if(!modes.Enabled)modes.Items.Add("Connect to detect hardware");
+   modes.SelectedIndex=0;
+  }
+  string SelectedMode(){int i=Array.IndexOf(Mapping.Labels,modes.Text);if(i<0)throw new IOException("Connect and detect router hardware first.");return Mapping.Keys[i];}
+  void Reset(){capabilities=null;SetModes(null);if(tunnel!=null){tunnel.Cancel();tunnel=null;}if(route!=null)route.Dispose();route=null;pin=null;verifiedAddress=null;}
   void Log(string value){log.AppendText(value+Environment.NewLine);status.Text=value.Split('\n').Last().Trim();}
   CancellationToken CT{get{return active.Token;}}
   async Task Discover(){var a=(Adapter)adapters.SelectedItem;var results=await a.Find(CT);hosts.Items.Clear();hosts.Items.AddRange(results.ToArray());if(results.Count>0)hosts.SelectedIndex=0;Log(results.Count+" SSH candidate(s). Connect to verify OpenWrt and model.");}
@@ -90,16 +108,19 @@ namespace Blaze {
    string known=Path.Combine(dir,ip.ToString()+".txt");
    if(File.Exists(known)&&File.ReadAllText(known)!=pin)throw new IOException("Pinned SSH identity changed. Verify the router before replacing the saved fingerprint.");
    if(!File.Exists(known)&&MessageBox.Show("Trust the SSH identity for "+ip+"?\n"+pin,Text,MessageBoxButtons.YesNo)!=DialogResult.Yes)throw new OperationCanceledException();
-   var info=await Deploy.Probe(route,pin,password.Text,CT);capabilities=info;Log(info);edition.SelectedItem=Deploy.Recommend(info);File.WriteAllText(known,pin);
+   var info=await Deploy.Probe(route,pin,password.Text,CT);capabilities=info;SetModes(info);int current=Array.IndexOf(Mapping.Keys,Deploy.Value(info,"current_slot_mode"));
+   if(current>=0&&modes.Items.Contains(Mapping.Labels[current]))modes.SelectedItem=Mapping.Labels[current];
+   Log(info);edition.SelectedItem=Deploy.Recommend(info);File.WriteAllText(known,pin);
    verifiedAddress=ip.ToString();Log("Connected to "+Deploy.Value(info,"model")+". Recommended "+edition.Text+".");
   }
   void NeedRouter(){if(route==null||verifiedAddress!=hosts.Text)throw new IOException("Connect and verify the router first.");}
   Task<string> Cmd(string cmd,byte[] data=null){NeedRouter();return Transport.Ssh(route,pin,password.Text,cmd,data,CT);}
-  async Task Install(){NeedRouter();string mode=new[]{"esp","serial","usb","gpio"}[modes.SelectedIndex];
+  async Task Install(){NeedRouter();string mode=SelectedMode();
    string spec=Mapping.Choose(mode,capabilities);
    Log(await Deploy.Install(route,pin,password.Text,edition.Text,CT));
-   if(mode!="esp")Log(await Cmd("sh /usr/lib/blazepiso/configure-driver slot1 "+spec));
+   Log(await Cmd("sh /usr/lib/blazepiso/configure-driver slot1 "+spec));
    await Verify();}
+  async Task Repair(){NeedRouter();Log(await Deploy.Install(route,pin,password.Text,edition.Text,CT));await Verify();}
   async Task Verify(){Log(await Cmd(Deploy.Verification));}
   async Task Remove(){NeedRouter();if(MessageBox.Show("Remove the product guest network and services from "+verifiedAddress+"? The ledger and keys will be retained.",Text,MessageBoxButtons.YesNo)!=DialogResult.Yes)return;Log(await Cmd("sh /usr/lib/blazepiso/uninstall.sh"));}
   async Task Dashboard(){NeedRouter();if(tunnel!=null)tunnel.Cancel();tunnel=new CancellationTokenSource();string token=await Cmd("cat /etc/blazepiso/admin.key");
