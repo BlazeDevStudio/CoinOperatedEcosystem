@@ -18,7 +18,7 @@ def package(edition, out, verifier=None, portal_template=None):
         files["payload/initial-admin.hash"] = verifier
     for name in ("common","schema.sql"):
         add("payload/"+name, "core/"+name)
-    for name in ("gate","service","driver","backup","restore","bandwidth","configure-driver","accounts","web-access","set-address","check-web"):
+    for name in ("gate","service","driver","apply-schema","backup","restore","bandwidth","configure-driver","accounts","web-access","set-address","check-web"):
         add("payload/"+name,"openwrt/"+name)
     for name in ("uninstall.sh","probe.sh","install.sh"):
         add(name, "openwrt/"+name)

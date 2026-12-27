@@ -39,7 +39,7 @@ def owner_portal(archive, base):
 <output data-part="session-message" id="session-msg" aria-live="polite"></output>
 <section data-part="rates">{rates}<dialog id="rates-panel"><h2 data-theme="buy_label">Wi-Fi rates</h2><p id="rate-detail"></p><button id="close-rates">Close rates</button></dialog></section>
 <dialog data-part="coin-dialog" id="coin-panel" aria-labelledby="coin-title">{modal}<button class="close" aria-label="Close coin window">×</button><h2 id="coin-title" data-theme="coin_label">Insert Coin</h2>
-<img class="coin-animation" alt="" src="coin-insert.gif"><label>Coin slot <select id="slot"></select></label><button class="action primary" id="open" disabled>Open coin slot</button><output id="message" aria-live="polite"></output></div></dialog>
+<img class="coin-animation" alt="" src="coin-insert.gif"><label>Coin slot <select id="slot"></select></label><button class="action primary" id="open" disabled>Open coin slot</button><button type="button" id="done">Done</button><output id="message" aria-live="polite"></output></div></dialog>
 <!--VOUCHER--><section data-part="details" id="details"><h2 data-theme="details_title">Connection details</h2><small>Portal host</small><div id="gateway"></div></section>
 <footer data-part="footer" class="footer"><span data-theme="footer">Powered by Blaze PisoWiFi</span><a class="operator" href="/admin/">Operator sign-in</a></footer></main></div><script src="/customer.js"></script></body></html>"""
     css += """

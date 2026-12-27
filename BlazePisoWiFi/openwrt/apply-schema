@@ -1,0 +1,18 @@
+#!/bin/sh
+set -eu
+ledger=$1
+schema=$2
+legacy=$(sqlite3 -bail -cmd '.timeout 5000' "$ledger" "SELECT count(*) FROM sqlite_master WHERE name='receipt' AND instr(sql,'BETWEEN 1 AND 20)')>0;")
+if [ "$legacy" = 0 ];then exec sqlite3 -bail -cmd '.timeout 5000' "$ledger" < "$schema";fi
+{
+ sed '/^BEGIN IMMEDIATE;/q' "$schema"
+ cat <<'SQL'
+DROP TRIGGER IF EXISTS settle_window;
+DROP TRIGGER IF EXISTS grant_time;
+ALTER TABLE receipt RENAME TO receipt_lab6;
+CREATE TABLE IF NOT EXISTS receipt(seq INTEGER PRIMARY KEY, slot TEXT NOT NULL, nonce TEXT NOT NULL, target TEXT NOT NULL, pulses INTEGER NOT NULL CHECK(pulses BETWEEN 1 AND 255), owner TEXT NOT NULL, ip TEXT NOT NULL, seconds INTEGER NOT NULL, cents INTEGER NOT NULL, stamp INTEGER NOT NULL, UNIQUE(slot,nonce));
+INSERT INTO receipt SELECT * FROM receipt_lab6;
+DROP TABLE receipt_lab6;
+SQL
+ sed '1,/^BEGIN IMMEDIATE;/d' "$schema"
+} | sqlite3 -bail -cmd '.timeout 5000' "$ledger"

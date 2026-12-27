@@ -515,15 +515,6 @@ void processCapturedCoinPulses() {
     return;
   }
 
-  uint8_t groups = pendingPulses ? 1 : 0;
-  uint32_t previous = lastEdge;
-  bool havePrevious = pendingPulses != 0;
-  for (uint8_t i=0; i<captured; ++i) {
-    if (!havePrevious || (uint32_t)(events[i].atMs - previous) > runPulseGroupMs) ++groups;
-    previous=events[i].atMs;
-    havePrevious=true;
-  }
-
   // Denied/ambiguous pulses are appended to the bounded local diagnostic log
   // and byte-checked before their RAM queue prefix is acknowledged. This is
   // not a controller receipt or flash power-loss guarantee. A failed append
@@ -544,15 +535,7 @@ void processCapturedCoinPulses() {
     }
     return;
   }
-  if (groups > 1) {
-    if (!persistCapturedCoinQuarantine(events, captured, false, overflowEpoch, "MULTIPLE_GROUPS")) {
-      failClosedCoinCaptureStorage("CRITICAL: multi-group quarantine failed; captured edges remain queued; no credit.");
-    } else {
-      failClosedCoinCapture("CRITICAL: multiple pulse groups arrived before reconciliation; all captured edges quarantined.");
-    }
-    return;
-  }
-  if (pendingPulses > 20 || captured > (20 - pendingPulses)) {
+  if (captured > 255 - pendingPulses) {
     if (!persistCapturedCoinQuarantine(events, captured, false, overflowEpoch, "PENDING_CAPACITY")) {
       failClosedCoinCaptureStorage("CRITICAL: capacity quarantine failed; captured edges remain queued; no credit.");
     } else {
@@ -673,7 +656,7 @@ void serviceConsole(){
     }else Serial.println("PAIR denied");
   }else if(line.startsWith("TEST ") && benchOnly && fsReady && !admissionFault && insertMode && !pendingPulses){
     int count=0;
-    if(parseGpioNumber(line.substring(5).c_str(),20,count) && count>0){
+    if(parseGpioNumber(line.substring(5).c_str(),255,count) && count>0){
       verifiedAck=false;pendingPulses=count;pendingNonce=freshNonce();pendingTarget=activeTarget;
       if(savePending()){lastTestNonce=pendingNonce;lastTestTarget=pendingTarget;lastTestCount=count;pendingReady=true;lastSend=0;denyRemoteControl();Serial.println("TEST journaled");}
       else failClosedCoinCaptureStorage("TEST journal failure");

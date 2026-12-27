@@ -1,7 +1,7 @@
 const byId = id => document.getElementById(id);
 const preview = location.pathname.endsWith('/preview.html');
 let remaining = 0, paused = false, anchor = performance.now();
-let opening = false, activeWindow = '';
+let opening = false, activeWindow = '', creditedPulses = 0, closing = false;
 
 const layoutRoot=document.querySelector('.shell');
 const components=new Map([...layoutRoot.children].map((node,i)=>[node.dataset.part || [ "header","purchase","coin-dialog","rates","session-controls","session-message",...(byId("voucher-panel")?["vouchers"]:[]),"details","footer" ][i],node]));
@@ -53,10 +53,10 @@ function renderStatus(session, rate, slots) {
   byId('pause').disabled = !remaining || paused;
   byId('resume').disabled = !paused;
   const [seconds, cents] = rate.split('|').map(Number);
-  const price = '₱'+(cents/100).toFixed(2);
+  const price = 'Ã¢â€šÂ±'+(cents/100).toFixed(2);
   const duration = seconds%60 ? seconds+' seconds' : (seconds/60)+' minutes';
-  byId('rate').textContent = price+' · '+duration;
-  byId('rate-detail').textContent = 'One coin buys '+duration+' at '+price+'.';
+  byId('rate').textContent = price+' Ã‚Â· '+duration;
+  byId('rate-detail').textContent = price+' buys '+duration+'. Insert multiple coins, then tap Done.';
   const select = byId('slot'), last = select.value;
   select.replaceChildren(...slots.filter(Boolean).map(id => new Option(id,id)));
   if (slots.includes(last)) select.value = last;
@@ -69,32 +69,42 @@ async function refresh() {
     renderStatus(session,rate,slots);
     if (activeWindow && !opening) {
       const token=activeWindow;
-      const [state,value,seconds]=(await call('progress '+token)).split('|');
+      const [left,pulses,cents,seconds]=(await call('collection-progress '+token)).split('|').map(Number);
       if (token!==activeWindow) return;
-      if(state==='credited')playCue('credit');
-      if(state==='waiting') byId('message').textContent='Please insert coin · '+value+'s remaining';
-      else {
-        byId('message').textContent=state==='credited' ? '₱'+(Number(value)/100).toFixed(2)+' received · '+seconds+' seconds credited' : 'Coin window closed';
-        activeWindow='';
-        byId('open').disabled=opening || !byId('slot').value;
-      }
+      if(pulses>creditedPulses)playCue('credit');
+      creditedPulses=pulses;
+      byId('message').textContent='â‚±'+(cents/100).toFixed(2)+' received Â· '+seconds+' seconds credited'+(left>0?' Â· Keep inserting coins Â· '+left+'s remaining':' Â· Collection ended');
+      if(left<=0){activeWindow='';byId('open').disabled=!byId('slot').value;}
+
     }
   } catch(e) { byId('state').textContent = e.message || 'Station unavailable'; }
 }
 async function openWindow() {
   if (opening || activeWindow || !byId('slot').value) return;
-  if (preview) { byId('message').textContent = 'Preview · Please insert coin'; return; }
+  if (preview) { byId('message').textContent = 'Preview Ã‚Â· Please insert coin'; return; }
   opening = true;
   byId('open').disabled = true;
-  try { activeWindow=await call('begin '+byId('slot').value); byId('message').textContent='Please insert coin'; }
+  try { activeWindow=await call('collect '+byId('slot').value); creditedPulses=0;byId('message').textContent='Please insert coins, then tap Done';if(closing)await finishCollection(); }
   catch(e) { byId('message').textContent = e.message; }
   finally { opening=false; await refresh(); }
 }
 byId('insert').onclick = () => {
-  byId('coin-panel').showModal();playCue('open');
+  closing=false;byId('coin-panel').showModal();playCue('open');
   if (byId('slot').options.length===1 && !activeWindow) openWindow();
 };
+async function finishCollection(){
+ closing=true;
+ if(!activeWindow || preview)return;
+ const token=activeWindow;
+ try{await call('finish '+token);await refresh();}
+ catch(e){byId('session-msg').textContent='Credit is saved. The slot will close on timeout. '+e.message;}
+}
 byId('coin-panel').querySelector('.close').onclick = () => byId('coin-panel').close();
+byId('done').onclick=()=>byId('coin-panel').close();
+byId('coin-panel').addEventListener('close',finishCollection);
+window.addEventListener('pagehide',()=>{
+ if(activeWindow&&!preview)navigator.sendBeacon('/cgi-bin/api','finish '+activeWindow);
+});
 byId('open').onclick = openWindow;
 if (byId('view-rates')) {
   byId('view-rates').onclick = () => byId('rates-panel').showModal();

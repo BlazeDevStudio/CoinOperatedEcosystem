@@ -41,7 +41,7 @@ case "$mode" in
    sleep 1; kill -0 "$monitor" || exit 1
    gpioset --mode=time --sec=4 "$device" "$inhibit=$polarity" || exit 1
    wait "$monitor" || [ "$?" = 124 ] || exit 1
-   count=$(awk -v d="$debounce" -v g="$group" 'NR==1{first=$1} {ms=($1-first)*1000+$2/1000000;if(n==0||ms-last>=d){if(n && ms-last>g)bad=1;n++;last=ms}}END{if(bad||n>20)exit 1;print n+0}' "$buf") || { echo 'Ambiguous GPIO pulse group; inspect edge capture' >&2;exit 1; }
+   count=$(awk -v d="$debounce" 'NR==1{first=$1} {ms=($1-first)*1000+$2/1000000;if(n==0||ms-last>=d){n++;last=ms}}END{if(n>255)exit 1;print n+0}' "$buf") || { echo 'Ambiguous GPIO pulse group; inspect edge capture' >&2;exit 1; }
    rm -f "$buf"; [ "$count" -gt 0 ] || continue
    nonce=$(random_hex | cut -c1-16);hex16 "$nonce" || exit 1
    printf '%s %s %s\n' "$nonce" "$target" "$count" > "$pending.new";sync;mv "$pending.new" "$pending";sync

@@ -22,7 +22,7 @@ struct CoinPulseEvent {
 // ISR work is limited to debounce and bounded memory publication.
 class CoinPulseCapture {
  public:
-  enum { kMaxPulses = 20 };
+  enum { kMaxPulses = 40 };
 
   static bool isSupportedCoinPin(int pin) {
     // INPUT_PULLUP coin input; reserve ROM straps, UART0, flash pins and GPIO16.

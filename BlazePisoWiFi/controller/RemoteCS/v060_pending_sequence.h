@@ -70,7 +70,7 @@ static inline int bp_pending_sequence_valid(const BpPendingSequence *s) {
         return s->pulses == 0 && s->nonce[0] == '\0' && s->target[0] == '\0';
     return s->acked_sequence < BP_PENDING_SEQUENCE_MAX &&
         s->sequence == s->acked_sequence + 1 && s->pulses > 0 &&
-        s->pulses <= 20 && bp_pending_sequence_hex_token(s->nonce, 8, 16) &&
+        bp_pending_sequence_hex_token(s->nonce, 8, 16) &&
         bp_pending_sequence_hex_token(s->target, 8, 32);
 }
 
@@ -78,7 +78,7 @@ static inline int bp_pending_sequence_valid(const BpPendingSequence *s) {
 static inline int bp_pending_sequence_reserve(BpPendingSequence *s,
         uint8_t pulses, const char *nonce, const char *target) {
     size_t nn, tn;
-    if (!bp_pending_sequence_valid(s) || pulses == 0 || pulses > 20 ||
+    if (!bp_pending_sequence_valid(s) || pulses == 0 ||
         !bp_pending_sequence_hex_token(nonce, 8, 16) ||
         !bp_pending_sequence_hex_token(target, 8, 32)) return 0;
     nn = strlen(nonce); tn = strlen(target);

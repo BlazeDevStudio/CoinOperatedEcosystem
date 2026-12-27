@@ -1,4 +1,4 @@
-# Blaze PisoWiFi 0.7.0-lab.6
+# Blaze PisoWiFi 0.7.0-lab.7
 
 ## Install
 
@@ -73,3 +73,5 @@ Connect to the ESP setup AP. Enter the router address, slot and pairing key. Ent
 Expand **Universal Wireless Board v03 peripherals**. The optional HD44780 character display supports the common PCF8574-family backpack with P0 RS, P1 RW, P2 enable, P3 backlight and P4-P7 data. Choose 16x2 or 20x4. Enter verified SDA/SCL GPIOs and the decimal I2C address (39 for 0x27). An optional active-low button cycles display pages. A verified lamp control supports manual on/off in the setup page. A separate indicator follows the coin window. Pin assignments must be distinct. The reset connector remains a hardware reset. New and legacy physical mappings require explicit confirmation before this firmware drives outputs. Keep the LCD and any unverified accessory disabled during setup.
 
 For the owner-supplied guest layout, pass `--portal-template "PORTAL DESIGN (2).zip"` to the normal build. Both editions and the offline admin preview use the pause-enabled 15.3 Blue HTML, CSS and coin animation from that archive. The build without this argument uses the included Blaze design. Full includes calendar sales totals and searchable voucher status.
+
+Coin purchases stay open for successive pulse batches. Each acknowledged batch is credited immediately and refreshes the 60-second idle window. Done and popup closure stop new collection. Page departure sends a best-effort close request. Already journaled batches can settle after closure and retries retain their original receipt. An eight-second slot handover interval allows controller cutoff and final pulse delivery. Router and ESP updates require laboratory verification with the actual acceptor.

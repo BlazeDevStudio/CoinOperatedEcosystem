@@ -85,7 +85,7 @@ sed 's|href="/|href="/pisowifiadmin/|g;s|src="/|src="/pisowifiadmin/|g' "$staged
 sed 's|href="/customer.css"|href="/pisowifiadmin/customer.css"|;s|src="/customer.js"|src="/pisowifiadmin/customer.js"|' "$staged/customer/index.html" > "$staged/uplink/preview.html"
 for file in base.css station.css admin.js designer.js slots.js accounts.js customer.css customer.js default-theme.json;do ln "$staged/admin/$file" "$staged/uplink/$file";done
 chmod 755 "$staged/uplink-cgi/access";chmod -R a+rX "$staged/uplink" "$staged/uplink-cgi"
-sqlite3 -bail -cmd '.timeout 5000' "$state/ledger.db" < "$staged/schema.sql" >/dev/null
+sh "$staged/apply-schema" "$state/ledger.db" "$staged/schema.sql" >/dev/null
 [ -s "$state/admin.key" ] || openssl rand -hex 32 > "$state/admin.key"
 if [ ! -s "$state/keys/slot1" ];then openssl rand -hex 32 > "$state/keys/slot1";fi
 sqlite3 -bail -cmd '.timeout 5000' "$state/ledger.db" "INSERT OR IGNORE INTO slot(id,mode) VALUES('slot1','esp')"

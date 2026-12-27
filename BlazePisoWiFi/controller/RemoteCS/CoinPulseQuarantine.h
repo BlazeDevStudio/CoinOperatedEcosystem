@@ -9,7 +9,7 @@
 namespace blaze_coin_quarantine {
 
 static const size_t kMaxLogBytes = 32768;
-static const size_t kMaxRecordBytes = 512;
+static const size_t kMaxRecordBytes = 640;
 
 inline uint32_t crc32Update(uint32_t crc, uint8_t value) {
   crc ^= value;

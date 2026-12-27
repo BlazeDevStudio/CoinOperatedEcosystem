@@ -18,18 +18,19 @@ def build(out):
      s=s[:s.index('async function call(action)')]+'''async function call(action){return parent.guestCommand(action);}
     '''+s[s.index('function renderStatus'):]
      s=s.replace("event.origin!==location.origin || ",'').replace("fetch('/cgi-bin/theme',{cache:'no-store'}).then(r=>r.json()).then(applyDesign).catch(()=>{});","window.updatePublished=()=>{applyDesign(parent.demoTheme());refresh();};updatePublished();")
+     s=s.replace("navigator.sendBeacon('/cgi-bin/api','finish '+activeWindow)", "call('finish '+activeWindow)")
      s=s.replace('byId(\'gateway\').textContent=location.hostname;',"""byId('gateway').textContent='12.6.20.1';""")
      if not isDesigner:
-      h=h.replace('<output id="message"', '<button type="button" class="action" id="pulse">Simulate one coin</button><output id="message"')
-      s+="""\nbyId('pulse').onclick=async()=>{try{await call('pulse');await refresh();}catch(e){byId('message').textContent=e.message;}};"""
+      h=h.replace('<output id="message"', '<label>Simulated pulses<select id="test-pulses"><option>1</option><option>5</option><option>10</option><option>21</option></select></label><button type="button" class="action" id="pulse">Insert test coin</button><output id="message"')
+      s+="""\nbyId('pulse').onclick=async()=>{try{await call('pulse '+byId('test-pulses').value);await refresh();}catch(e){byId('message').textContent=e.message;}};"""
      return h.replace('<script src="/customer.js"></script>',script(s))
     guest=child(False)
     bootstrap='const factoryTheme='+files['default-theme.json']+';\n'+(d/'state.js').read_text(encoding='utf-8-sig')+'\nfunction demoTheme(){return station.theme;}'
-    guest=guest.replace('<body>', '<body><aside style="text-align:center;padding:.6rem">Offline customer test · simulated coins</aside>'+script(bootstrap))
+    guest=guest.replace('<body>', '<body><aside style="text-align:center;padding:.6rem">Offline customer test Â· simulated coins</aside>'+script(bootstrap))
     (out/'BlazePisoWiFi-Portal-Preview.html').write_text(guest,encoding='utf-8')
     h=files['admin/index.html'];s=files['admin/admin.js']
     s=s[:s.index('async function command(body)')]+'async function command(body){return mockAdmin(body);}\n'+s[s.index('async function refresh()'):]
-    s=s.replace("el('edition').textContent='Blaze PisoWiFi Â· '+edition","el('edition').textContent='Full edition Â· Offline mock'")
+    s=s.replace("el('edition').textContent='Blaze PisoWiFi Ã‚Â· '+edition","el('edition').textContent='Full edition Ã‚Â· Offline mock'")
     accounts=files['admin/accounts.js'];accounts=re.sub(r" if\(location.protocol !== 'https:'\) \{.*?\n \}","",accounts,flags=re.S)
     accounts=re.sub(r"  accountStatus.textContent = old === signedIn.*?\n  if\(old !== signedIn\)setTimeout\(loadAccounts,4500\);","  await loadAccounts();accountStatus.textContent='Saved for this tab. Signed in as '+actor;",accounts,flags=re.S)
     designer=files['admin/designer.js'];start=designer.index('      const defaults=');end=designer.index('saved=JSON.parse',start)
@@ -47,7 +48,7 @@ def build(out):
     h=h.replace('<a href="#sessions">Sessions','<a href="#customer">Customer test</a><a href="#sessions">Sessions')
     h=h.replace('<button id="refresh">','<button id="notes-button">Review notes</button><button id="refresh">')
     h=h.replace('<a href="#rates">Set coin rate','<a href="#customer">Try a coin purchase</a><a href="#rates">Set coin rate')
-    h=h.replace('<article id="sessions"', '''<article id="customer" hidden><h1>Customer test</h1><section><p>Use the customer portal below. Select <b>Insert Coin</b>, open a slot, then select <b>Simulate one coin</b>. Check the resulting time, session and sale in the dashboard.</p><iframe id="guest-demo" title="Test customer portal"></iframe></section></article><article id="sessions"''')
+    h=h.replace('<article id="sessions"', '''<article id="customer" hidden><h1>Customer test</h1><section><p>Use the customer portal below. Select <b>Insert Coin</b>, open a slot, then select a pulse value and press <b>Insert test coin</b> repeatedly, then tap <b>Done</b>. Check the resulting time, session and sale in the dashboard.</p><iframe id="guest-demo" title="Test customer portal"></iframe></section></article><article id="sessions"''')
     h=h.replace('<h2>Revoke access</h2>','<h2>Revoke access</h2><p>Select a device in the table to fill its address.</p>')
     h=h.replace('<form id="account-form">','<p class="review-hint">Try account changes with the demo login <b>admin</b> and password <b>review123</b>. Use invented passwords here. Demo accounts last for this tab until reload.</p><form id="account-form" autocomplete="off">').replace('autocomplete="current-password"','autocomplete="off"')
     h=h.replace('</main>', '''<dialog id="notes-dialog"><h2>Review notes</h2><label><b id="note-page"></b><textarea id="note-input" placeholder="What is missing or should change on this screen?"></textarea></label><div class="review-actions"><button id="export-notes">Export all notes (.txt)</button><button id="close-notes">Done</button></div><output id="notes-status" aria-live="polite"></output></dialog></main>''')

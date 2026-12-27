@@ -64,19 +64,19 @@ function guestCommand(action){
  const [op,arg]=action.split(' '),s=customer(),now=Date.now();
  if(op==='identity')return s.ip+'|'+s.mac;
  if(op==='status')return [left(s)+'|'+s.held,station.seconds+'|'+station.cents,...Object.keys(station.slots)].join('\n');
- if(op==='begin'){
+ if(op==='collect'){
   demand(Object.hasOwn(station.slots,arg),'Choose a sample slot.');
-  if(coinWindow?.expires>now&&!coinWindow.done){demand(coinWindow.slot===arg,'Another slot is open.');return coinWindow.id;}
-  coinWindow={id:'demo'+(++sequence),slot:arg,expires:now+60000,cents:station.cents,seconds:station.seconds,done:false};return coinWindow.id;
+  if(coinWindow?.expires>now&&!coinWindow.done)return coinWindow.id;
+  coinWindow={id:'demo'+(++sequence),slot:arg,expires:now+60000,cents:station.cents,seconds:station.seconds,done:false,pulses:0};return coinWindow.id;
  }
- if(op==='progress'){
-  if(!coinWindow||coinWindow.id!==arg)return 'closed|0|0';
-  if(coinWindow.done)return 'credited|'+coinWindow.cents+'|'+coinWindow.seconds;
-  return coinWindow.expires>now?'waiting|'+Math.ceil((coinWindow.expires-now)/1000)+'|0':'closed|0|0';
+ if(op==='finish'){if(coinWindow?.id===arg)coinWindow.done=true;return 'Done';}
+ if(op==='collection-progress'){
+  if(!coinWindow||coinWindow.id!==arg)return '0|0|0|0';
+  const w=coinWindow;return [w.done?0:Math.max(0,Math.ceil((w.expires-now)/1000)),w.pulses,w.pulses*w.cents,w.pulses*w.seconds].join('|');
  }
  if(op==='pulse'){
   demand(coinWindow&&!coinWindow.done&&coinWindow.expires>now,'Open a coin slot first.');
-  const w=coinWindow;w.done=true;credit(w.seconds);station.sales.push({slot:w.slot,stamp:now,pulses:1,cents:w.cents,seconds:w.seconds});
+  const n=num(arg||'1',1,255),w=coinWindow;w.pulses+=n;w.expires=now+60000;credit(w.seconds*n);station.sales.push({slot:w.slot,stamp:now,pulses:n,cents:w.cents*n,seconds:w.seconds*n});
  }else if(op==='pause'){demand(!s.held&&left(s)>0,'No running session.');s.held=left(s);s.end=0;
  }else if(op==='resume'){demand(s.held,'No paused session.');s.end=now+s.held*1000;s.held=0;
  }else if(op==='redeem'){const code=Object.hasOwn(station.vouchers,arg)?arg:String(arg||'').toLowerCase();demand(Object.hasOwn(station.vouchers,code),'Voucher unavailable or already used.');credit(station.vouchers[code]);delete station.vouchers[code];if(station.issued?.[code])station.issued[code].status="Used";}
