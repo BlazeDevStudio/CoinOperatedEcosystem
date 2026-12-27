@@ -74,6 +74,9 @@ for area in secure admin;do
  ln "$staged/default-theme.json" "$staged/$area/default-theme.json"
 done
 for file in customer.js customer.css;do ln "$staged/customer/$file" "$staged/admin/$file";done
+if [ -f "$staged/customer/coin-insert.gif" ];then
+ for area in secure admin uplink;do ln "$staged/customer/coin-insert.gif" "$staged/$area/coin-insert.gif";done
+fi
 ln "$staged/customer/cgi-bin/theme" "$staged/secure/cgi-bin/theme"
 ln "$staged/admin/index.html" "$staged/secure/admin/index.html"
 ln "$staged/customer/cgi-bin/api" "$staged/secure/cgi-bin/api"

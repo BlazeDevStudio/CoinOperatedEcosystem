@@ -6,6 +6,7 @@ read_post || deny
 IFS=' '; set -- $body
 unset IFS
 case "${1:-}" in
+ identity) reply "$REMOTE_ADDR|$mac";;
  progress) hex32 "${2:-}" || deny
    progress=$(db "SELECT 'credited',cents,seconds FROM receipt WHERE target='$2' AND owner='$mac' AND ip='$REMOTE_ADDR' UNION ALL SELECT 'waiting',until_at-unixepoch(),0 FROM slot WHERE target='$2' AND owner='$mac' AND ip='$REMOTE_ADDR' AND until_at>unixepoch() LIMIT 1") || deny
    reply "${progress:-closed}";;

@@ -1,13 +1,17 @@
 from pathlib import Path
-import zipfile,tarfile,io,re,json
+import base64,zipfile,tarfile,io,re,json
 def build(out):
     d=Path(__file__).resolve().parent
     with zipfile.ZipFile(out/"BlazePisoWiFi-Full.zip") as z,tarfile.open(fileobj=io.BytesIO(z.read("overlay.tar.gz"))) as t:
-     files={m.name[8:]:t.extractfile(m).read().decode() for m in t if m.isfile() and m.name.startswith("payload/") and not m.name.endswith(".hash")}
+     files={m.name[8:]:t.extractfile(m).read().decode() for m in t if m.isfile() and m.name.startswith("payload/") and not m.name.endswith((".hash",".gif"))}
+     gif="payload/customer/coin-insert.gif"
+     animation=base64.b64encode(t.extractfile(gif).read()).decode() if gif in t.getnames() else None
     def script(s):return '<script>'+s+'</script>'
     def literal(s):return json.dumps(s,ensure_ascii=False).replace('<','\\u003c')
     def child(isDesigner):
      h=files['customer/index.html'].replace('<link rel="stylesheet" href="/customer.css">','<style>'+files['customer/customer.css']+'</style>')
+     if animation:
+      h=h.replace('src="coin-insert.gif"','src="data:image/gif;base64,'+animation+'"')
      h=h.replace('<a class="operator" href="/admin/">Operator sign-in</a>','')
      h=re.sub(r'<meta http-equiv="Content-Security-Policy"[^>]*>','',h)
      s=files['customer/customer.js'];s=re.sub(r"const preview = [^;]*;","const preview = "+str(isDesigner).lower()+";",s)
@@ -19,6 +23,10 @@ def build(out):
       h=h.replace('<output id="message"', '<button type="button" class="action" id="pulse">Simulate one coin</button><output id="message"')
       s+="""\nbyId('pulse').onclick=async()=>{try{await call('pulse');await refresh();}catch(e){byId('message').textContent=e.message;}};"""
      return h.replace('<script src="/customer.js"></script>',script(s))
+    guest=child(False)
+    bootstrap='const factoryTheme='+files['default-theme.json']+';\n'+(d/'state.js').read_text(encoding='utf-8-sig')+'\nfunction demoTheme(){return station.theme;}'
+    guest=guest.replace('<body>', '<body><aside style="text-align:center;padding:.6rem">Offline customer test · simulated coins</aside>'+script(bootstrap))
+    (out/'BlazePisoWiFi-Portal-Preview.html').write_text(guest,encoding='utf-8')
     h=files['admin/index.html'];s=files['admin/admin.js']
     s=s[:s.index('async function command(body)')]+'async function command(body){return mockAdmin(body);}\n'+s[s.index('async function refresh()'):]
     s=s.replace("el('edition').textContent='Blaze PisoWiFi Â· '+edition","el('edition').textContent='Full edition Â· Offline mock'")

@@ -4,7 +4,7 @@ let remaining = 0, paused = false, anchor = performance.now();
 let opening = false, activeWindow = '';
 
 const layoutRoot=document.querySelector('.shell');
-const components=new Map([...layoutRoot.children].map((node,i)=>[[ "header","purchase","coin-dialog","rates","session-controls","session-message",...(byId("voucher-panel")?["vouchers"]:[]),"details","footer" ][i],node]));
+const components=new Map([...layoutRoot.children].map((node,i)=>[node.dataset.part || [ "header","purchase","coin-dialog","rates","session-controls","session-message",...(byId("voucher-panel")?["vouchers"]:[]),"details","footer" ][i],node]));
 let layoutText=null, eventSounds={};
 const customStyle=document.createElement('style');document.head.append(customStyle);
 function applyLayout(source){
@@ -60,7 +60,7 @@ function renderStatus(session, rate, slots) {
   const select = byId('slot'), last = select.value;
   select.replaceChildren(...slots.filter(Boolean).map(id => new Option(id,id)));
   if (slots.includes(last)) select.value = last;
-  byId('open').disabled = opening || !select.value;
+  byId('open').disabled = opening || Boolean(activeWindow) || !select.value;
   byId('open').textContent = slots.length ? 'Open coin slot' : 'Coin slot offline';
 }
 async function refresh() {
@@ -76,12 +76,13 @@ async function refresh() {
       else {
         byId('message').textContent=state==='credited' ? '₱'+(Number(value)/100).toFixed(2)+' received · '+seconds+' seconds credited' : 'Coin window closed';
         activeWindow='';
+        byId('open').disabled=opening || !byId('slot').value;
       }
     }
   } catch(e) { byId('state').textContent = e.message || 'Station unavailable'; }
 }
 async function openWindow() {
-  if (opening || !byId('slot').value) return;
+  if (opening || activeWindow || !byId('slot').value) return;
   if (preview) { byId('message').textContent = 'Preview · Please insert coin'; return; }
   opening = true;
   byId('open').disabled = true;
@@ -95,6 +96,10 @@ byId('insert').onclick = () => {
 };
 byId('coin-panel').querySelector('.close').onclick = () => byId('coin-panel').close();
 byId('open').onclick = openWindow;
+if (byId('view-rates')) {
+  byId('view-rates').onclick = () => byId('rates-panel').showModal();
+  byId('close-rates').onclick = () => byId('rates-panel').close();
+}
 async function act(cmd, output) {
   if (preview) { output.textContent='Preview only'; return; }
   try { output.textContent=await call(cmd); await refresh(); }
@@ -103,6 +108,15 @@ async function act(cmd, output) {
 for (const cmd of ['pause','resume']) byId(cmd).onclick=()=>act(cmd,byId('session-msg'));
 if (byId('redeem')) byId('redeem').onclick=()=>act('redeem '+byId('code').value.trim(),byId('voucher-msg'));
 byId('gateway').textContent=location.hostname;
+if (byId('client-ip')) {
+  async function showIdentity(){
+    try {
+      const [ip,mac]=(preview?'192.0.2.21|02:00:00:00:00:21':await call('identity')).split('|');
+      byId('client-ip').textContent=ip;byId('client-mac').textContent=mac;
+    }catch{byId('client-ip').textContent=byId('client-mac').textContent='Unavailable';}
+  }
+  showIdentity();
+}
 if (preview) {
   window.addEventListener('message', event=>{
     if (event.source!==parent || event.origin!==location.origin || event.data?.type!=='blazePreview') return;

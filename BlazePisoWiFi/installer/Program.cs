@@ -34,14 +34,20 @@ namespace Blaze {
    return Transport.Ssh(r,k,p,cmd,Overlay(ed),ct);
   }
   public static string Value(string info,string key){return info.Split('\n').Where(l=>l.StartsWith(key+"=")).Select(l=>l.Substring(key.Length+1).Trim()).FirstOrDefault()??"";}
+  static long PackageSizeKiB(string edition){
+   using(var ms=new MemoryStream(Transport.Asset("BlazePisoWiFi-"+edition+".zip")))
+   using(var zip=new ZipArchive(ms))
+   using(var reader=new StreamReader(zip.GetEntry("install-size-kib.txt").Open()))return long.Parse(reader.ReadToEnd());
+  }
   public static string Recommend(string info){
    long free,flash,ram;
    if(!long.TryParse(Value(info,"free_kib"),out free)||!long.TryParse(Value(info,"flash_estimate_kib"),out flash)||!long.TryParse(Value(info,"ram_kib"),out ram))throw new IOException("Incomplete router capability report");
    string deps=" "+Value(info,"dependencies")+" ";
    if(!deps.Contains(" fw4 ")||!deps.Contains(" nft "))throw new IOException("This build requires firewall4 and nftables.");
    long reserve=1024+new[]{"sqlite3","openssl","uhttpd","flock"}.Count(n=>!deps.Contains(" "+n+" "))*3072;
-   if(free<reserve+256)throw new IOException("Lite needs at least "+(reserve+256)+" KiB available including dependency and ledger space.");
-   return flash>20480&&ram>=65536&&free>=reserve+1024?"Full":"Lite";
+   long lite=reserve+PackageSizeKiB("Lite");
+   if(free<lite)throw new IOException("Lite needs at least "+lite+" KiB available including dependency and ledger space.");
+   return flash>20480&&ram>=65536&&free>=reserve+PackageSizeKiB("Full")?"Full":"Lite";
   }
  }
  internal class Window:Form {

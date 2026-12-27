@@ -33,6 +33,7 @@ async function refresh(){
 }
 async function act(action){try{
  let text=await command(action);
+ if(action.startsWith('voucher ') && el('voucher-find')) await loadInventory();
  if(action==='daily')text=text.split('\n').filter(Boolean).map(s=>{const [date,n,c]=s.split('|');return date+'   '+n+' transactions   '+cash(c)}).join('\n')||'No sales yet';
  if(action==='history')text=text.split('\n').filter(Boolean).map(s=>{const [date,id,p,c,t]=s.split('|');return date+'   '+id+'   '+p+' pulses   '+cash(c)+'   '+duration(Number(t))}).join('\n')||'No transactions yet';
  el('result').textContent=text;
@@ -42,3 +43,41 @@ for(const b of document.querySelectorAll('[data-action]'))b.onclick=()=>act(b.da
 for(const b of document.querySelectorAll('[data-form]'))b.onclick=()=>{const [action,...args]=b.dataset.form.split(' ');act([action,...args.map(k=>el(k).value.trim())].join(' '))};
 el('refresh').onclick=()=>refresh().catch(e=>el('result').textContent=e.message);
 window.addEventListener('hashchange',selectPage);selectPage();el('refresh').click();
+
+let inventoryPage=0, inventoryRequest=0;
+function tableRow(table,values){
+ const row=table.insertRow();
+ for(const value of values)row.insertCell().textContent=value;
+}
+async function loadInventory(cursor=0){
+ const request=++inventoryRequest,table=el('voucher-rows'),more=el('voucher-more');
+ more.hidden=true;table.replaceChildren();el('inventory-message').textContent='Loading vouchers…';
+ try{
+  const prefix=el('voucher-prefix').value.trim().toLowerCase() || '-';
+  const result=await command(['vouchers',el('voucher-state').value,prefix,cursor].join(' '));
+  if(request!==inventoryRequest)return;
+  const rows=result.split('\n').filter(Boolean).map(line=>line.split('|'));
+  for(const [,code,seconds,state] of rows.slice(0,50))tableRow(table,[code,duration(Number(seconds)),state]);
+  more.hidden=rows.length<=50;
+  if(!more.hidden)inventoryPage=rows[49][0];
+  el('inventory-message').textContent=rows.length?'':'No matching vouchers';
+ }catch(e){if(request===inventoryRequest)el('inventory-message').textContent=e.message;}
+}
+async function openReports(){
+ if(location.hash!=='#reports' || !el('voucher-find'))return;
+ loadInventory();
+ const table=el('periods');table.replaceChildren();
+ try{
+  const result=await command('periods');table.replaceChildren();
+  for(const line of result.split('\n').filter(Boolean)){
+   const [period,count,cents]=line.split('|');tableRow(table,[period,count,cash(cents)]);
+  }
+ }catch(e){tableRow(table,[e.message]);}
+}
+if(el('voucher-find')){
+ el('voucher-find').onsubmit=event=>{event.preventDefault();loadInventory();};
+ el('voucher-more').onclick=()=>loadInventory(inventoryPage);
+ window.addEventListener('hashchange',openReports);
+ el('refresh').addEventListener('click',openReports);
+ openReports();
+}

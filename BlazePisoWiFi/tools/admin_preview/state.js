@@ -45,8 +45,16 @@ async function mockAdmin(body){
  case 'revoke':{const s=station.sessions.find(s=>s.mac===a.toLowerCase());demand(s,'Select a sample device from the table.');s.end=s.held=0;break;}
  case 'bandwidth':station.band=[num(a,0,1000000),num(b,0,1000000)];break;
  case 'history':return [...station.sales].reverse().map(s=>[new Date(s.stamp).toLocaleString(),s.slot,s.pulses,s.cents,s.seconds].join('|')).join('\n');
+ case 'periods':{
+  const day=new Date();day.setHours(0,0,0,0);const week=new Date(day);week.setDate(day.getDate()-(day.getDay()+6)%7);
+  return [['Today',day],['This week',week],['This month',new Date(day.getFullYear(),day.getMonth(),1)],['This year',new Date(day.getFullYear(),0,1)]].map(([label,start])=>{const sales=station.sales.filter(s=>s.stamp>=start);return [label,sales.length,sales.reduce((n,s)=>n+s.cents,0)].join('|');}).join('\n');
+ }
+ case 'vouchers':{
+  const cursor=Number(body.split(' ')[3]);const list=Object.entries(station.issued||{}).reverse();
+  return list.filter(([code,v])=>(a==='all'||v.status.toLowerCase()===a)&&(b==='-'||code.startsWith(b))&&(!cursor||v.id<cursor)).slice(0,51).map(([code,v])=>[v.id,code,v.seconds,v.status].join('|')).join('\n');
+ }
  case 'daily':{const days={};for(const s of station.sales){const date=new Date(s.stamp).toLocaleDateString();const d=days[date]||[0,0];d[0]++;d[1]+=s.cents;days[date]=d;}return Object.entries(days).map(([d,v])=>[d,...v].join('|')).join('\n');}
- case 'voucher':{const seconds=num(a,1,2592000);let code;do{code='DEMO-'+Math.random().toString(36).slice(2,8).toUpperCase();}while(Object.hasOwn(station.vouchers,code));station.vouchers[code]=seconds;remember();return code;}
+ case 'voucher':{const seconds=num(a,1,2592000);let code;do{code=Array.from(crypto.getRandomValues(new Uint8Array(16)),v=>v.toString(16).padStart(2,'0')).join('');}while(Object.hasOwn(station.vouchers,code));station.vouchers[code]=seconds;station.issued??={};station.issued[code]={id:Object.keys(station.issued).length+1,seconds,status:"Unused"};remember();return code;}
  case 'health':return 'Sample diagnostics\nGuest portal and dashboard available\nLedger check passed\n'+Object.keys(station.slots).length+' simulated controllers online';
  default:throw Error('This action is unavailable in the mock.');
  }
@@ -54,6 +62,7 @@ async function mockAdmin(body){
 }
 function guestCommand(action){
  const [op,arg]=action.split(' '),s=customer(),now=Date.now();
+ if(op==='identity')return s.ip+'|'+s.mac;
  if(op==='status')return [left(s)+'|'+s.held,station.seconds+'|'+station.cents,...Object.keys(station.slots)].join('\n');
  if(op==='begin'){
   demand(Object.hasOwn(station.slots,arg),'Choose a sample slot.');
@@ -70,7 +79,7 @@ function guestCommand(action){
   const w=coinWindow;w.done=true;credit(w.seconds);station.sales.push({slot:w.slot,stamp:now,pulses:1,cents:w.cents,seconds:w.seconds});
  }else if(op==='pause'){demand(!s.held&&left(s)>0,'No running session.');s.held=left(s);s.end=0;
  }else if(op==='resume'){demand(s.held,'No paused session.');s.end=now+s.held*1000;s.held=0;
- }else if(op==='redeem'){const code=String(arg||'').toUpperCase();demand(Object.hasOwn(station.vouchers,code),'Voucher unavailable or already used.');credit(station.vouchers[code]);delete station.vouchers[code];}
+ }else if(op==='redeem'){const code=Object.hasOwn(station.vouchers,arg)?arg:String(arg||'').toLowerCase();demand(Object.hasOwn(station.vouchers,code),'Voucher unavailable or already used.');credit(station.vouchers[code]);delete station.vouchers[code];if(station.issued?.[code])station.issued[code].status="Used";}
  else throw Error('Unknown demo action.');
  remember();refresh();return op==='redeem'?'Voucher applied':op==='pulse'?'Demo coin received':'Session updated';
 }

@@ -2,13 +2,15 @@
 from pathlib import Path
 from controller_bundle import bundle
 from admin_preview.build import build as build_preview
+from portal_template import owner_portal
+import json
 import argparse, re, hashlib, io, os, shutil, subprocess, tarfile, tempfile, zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 def digest(data):
     return hashlib.sha256(data).hexdigest()
 
-def package(edition, out, verifier=None):
+def package(edition, out, verifier=None, portal_template=None):
     files = {}
     def add(dest, src):
         files[dest] = (ROOT/src).read_bytes().replace(b'\r\n', b'\n')
@@ -35,16 +37,28 @@ def package(edition, out, verifier=None):
     add("payload/admin/slots.js","portal/slots.js")
     add("payload/admin/accounts.js","portal/accounts.js")
     add("payload/admin/designer.js","portal/designer.js")
+    owner_html = None
+    if portal_template:
+        owner_html, css, animation = owner_portal(portal_template, (ROOT/"portal/customer.html").read_text(encoding="utf-8"))
+        files["payload/customer/customer.css"] = css.encode()
+        files["payload/customer/coin-insert.gif"] = animation
+        defaults = json.loads(files["payload/default-theme.json"])
+        defaults.update(accent="#0000ff", accent2="#00ffff", background="#000000", text="#ffffff")
+        files["payload/default-theme.json"] = json.dumps(defaults).encode()
     for kind in ("customer","admin"):
         add("payload/"+kind+"/base.css","portal/base.css")
         add("payload/"+kind+"/"+kind+".js","portal/"+kind+".js")
-        html=(ROOT/("portal/"+kind+".html")).read_text(encoding="utf-8").replace("<!--VOUCHER-->",'<section id="voucher-panel" class="panel" data-voucher><h2 data-theme="voucher_label">Voucher</h2><div class="row"><input id="code" aria-label="Voucher code" placeholder="Voucher code"><button id="redeem" class="action primary">Redeem</button></div><output id="voucher-msg" aria-live="polite"></output></section>' if full else '')
+        html = owner_html if kind == "customer" and owner_html else (ROOT/("portal/"+kind+".html")).read_text(encoding="utf-8")
+        html=html.replace("<!--VOUCHER-->",'<section data-part="vouchers" id="voucher-panel" class="panel" data-voucher><h2 data-theme="voucher_label">Voucher</h2><div class="row"><input id="code" aria-label="Voucher code" placeholder="Voucher code"><button id="redeem" class="action primary">Redeem</button></div><output id="voucher-msg" aria-live="polite"></output></section>' if full else '')
         html=html.replace("<!--VOUCHERNAV-->",'<a class="action" href="#voucher-panel" data-voucher data-theme="voucher_label">Voucher</a>' if full else '')
         html=html.replace("<!--FULL-->",'<section><h2>Reports and vouchers</h2><button data-action="daily">Daily sales</button><button data-action="history">Recent transactions</button><label>Voucher seconds<input id="duration" type="number" value="3600"></label><button data-form="voucher duration">Create voucher</button></section>' if full else '')
         html=html.replace("<!--PERCLIENT-->",'<label>Per client KiB/s<input type="number" min="0" id="clientrate" value="0"></label>' if full else "").replace(" PERCLIENTARG"," clientrate" if full else "")
         if kind=="admin":
             html=html.replace('<!--REPORTNAV-->','<a href="#reports">Sales &amp; vouchers</a>' if full else '')
             html=html.replace('<section><h2>Reports and vouchers</h2>','<article id="reports" hidden><h1>Sales and vouchers</h1><section>').replace('Create voucher</button></section>','Create voucher</button></section></article>')
+            if full:
+                controls=(ROOT/"portal/report-controls.html").read_text(encoding="utf-8")
+                html=html.replace('<h1>Sales and vouchers</h1>', '<h1>Sales and vouchers</h1>'+controls)
             files["payload/admin/admin/index.html"]=html.encode()
             add("payload/admin/station.css","portal/station.css")
         else:
@@ -60,6 +74,11 @@ def package(edition, out, verifier=None):
             info=tarfile.TarInfo(name);info.size=len(data);info.mode=0o755 if '/cgi-bin/' in name or name.endswith('.sh') or name.split('/')[-1] in ('driver','gate','service') else 0o644
             archive.addfile(info,io.BytesIO(data))
     with zipfile.ZipFile(out/f'BlazePisoWiFi-{edition}.zip','w') as z:
+        # Conservative block-rounded estimate including generated uplink pages and directories.
+        sizes=[len(data) for name,data in files.items() if name.startswith("payload/")]
+        sizes.extend(len(files["payload/"+area+"/index.html"]) for area in ("admin","customer"))
+        estimate=128+sum(4*((size+4095)//4096) for size in sizes)
+        z.writestr("install-size-kib.txt",str(estimate))
         z.writestr('overlay.tar.gz',buffer.getvalue());z.writestr('MANIFEST.sha256',files['MANIFEST.sha256'])
     return buffer.getvalue()
 
@@ -69,6 +88,7 @@ def main():
     p.add_argument('--esp-index',type=Path,help='ESP8266 board manager JSON for the complete controller source bundle')
     p.add_argument('--esp-downloads',type=Path,help='Arduino downloads/packages directory')
     p.add_argument('--firmware',type=Path,help='Prebuilt RemoteCS .bin; otherwise build with arduino-cli')
+    p.add_argument('--portal-template',type=Path,help='Owner-supplied LPB 15.3 Blue design ZIP')
     p.add_argument('--packages-only',action='store_true')
     p.add_argument('--plink',type=Path,default=Path('C:/Program Files/PuTTY/plink.exe'))
     p.add_argument('--initial-admin-verifier',type=Path,help='Private first-install SHA512-crypt verifier')
@@ -77,7 +97,7 @@ def main():
     verifier=args.initial_admin_verifier.read_bytes().strip() if args.initial_admin_verifier else None
     if verifier is not None and not re.fullmatch(rb'\$6\$[./0-9A-Za-z]{1,16}\$[./0-9A-Za-z]{86}',verifier):
         p.error('Invalid first-install verifier')
-    for edition in ('Lite','Full'):package(edition,out,verifier)
+    for edition in ('Lite','Full'):package(edition,out,verifier,args.portal_template)
     build_preview(out)
     if args.esp_index and args.esp_downloads:bundle(ROOT,out,args.esp_index,args.esp_downloads)
     if args.packages_only:return

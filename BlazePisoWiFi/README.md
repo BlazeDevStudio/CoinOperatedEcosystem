@@ -1,4 +1,4 @@
-# Blaze PisoWiFi 0.7.0-lab.5
+# Blaze PisoWiFi 0.7.0-lab.6
 
 ## Install
 
@@ -71,3 +71,5 @@ Connect first. The Windows installer shows the wireless remote option plus compa
 Connect to the ESP setup AP. Enter the router address, slot and pairing key. Enter verified Coin In and cutoff GPIOs, input edge and the level that enables the acceptor. The recording shows D6/GPIO12 for coin and D7/GPIO13 active-high for the relay on one controller. Verify that the actual carrier keeps the load disabled through reset and loss of ESP power. The ESP pins carry logic signals. Espressif specifies a maximum high input of 3.6 V. Check the LCD backpack pull-ups and input/output levels before connecting. [ESP8266EX electrical characteristics](https://documentation.espressif.com/0a-esp8266ex_datasheet_en.pdf)
 
 Expand **Universal Wireless Board v03 peripherals**. The optional HD44780 character display supports the common PCF8574-family backpack with P0 RS, P1 RW, P2 enable, P3 backlight and P4-P7 data. Choose 16x2 or 20x4. Enter verified SDA/SCL GPIOs and the decimal I2C address (39 for 0x27). An optional active-low button cycles display pages. A verified lamp control supports manual on/off in the setup page. A separate indicator follows the coin window. Pin assignments must be distinct. The reset connector remains a hardware reset. New and legacy physical mappings require explicit confirmation before this firmware drives outputs. Keep the LCD and any unverified accessory disabled during setup.
+
+For the owner-supplied guest layout, pass `--portal-template "PORTAL DESIGN (2).zip"` to the normal build. Both editions and the offline admin preview use the pause-enabled 15.3 Blue HTML, CSS and coin animation from that archive. The build without this argument uses the included Blaze design. Full includes calendar sales totals and searchable voucher status.

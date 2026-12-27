@@ -28,6 +28,21 @@ case "${1:-}" in
  summary) r=$(db 'SELECT seconds,cents FROM rate; SELECT count(*),coalesce(sum(cents),0) FROM receipt; SELECT owner,ip,max(0,until_at-unixepoch())+paused,paused FROM session ORDER BY until_at DESC LIMIT 128;') || deny; reply "$r";;
  rate) uint "${2:-}" 86400 && uint "${3:-}" 100000 || deny; db "UPDATE rate SET seconds=$2,cents=$3" || deny; reply Saved;;
  revoke) mac_ok "${2:-}" || deny; db "BEGIN IMMEDIATE; UPDATE session SET paused=0,until_at=0 WHERE owner='$2';UPDATE slot SET target=NULL WHERE owner='$2'; COMMIT;" || deny; reply Revoked;;
+ periods) full
+   r=$(db "WITH bounds(label,start) AS (VALUES
+    ('Today',unixepoch('now','localtime','start of day','utc')),
+    ('This week',unixepoch('now','localtime','start of day','-6 days','weekday 1','utc')),
+    ('This month',unixepoch('now','localtime','start of month','utc')),
+    ('This year',unixepoch('now','localtime','start of year','utc')))
+    SELECT label,count(seq),coalesce(sum(cents),0) FROM bounds LEFT JOIN receipt ON stamp BETWEEN start AND unixepoch() GROUP BY label ORDER BY CASE label WHEN 'Today' THEN 1 WHEN 'This week' THEN 2 WHEN 'This month' THEN 3 ELSE 4 END") || deny
+   reply "$r";;
+ vouchers) full
+   [ "$#" -eq 4 ] && valid "$4" '^[0-9]{1,16}$' || deny
+   case "$2" in all) status=1;; used) status='used IS NOT NULL';; unused) status='used IS NULL';; *) deny;; esac
+   prefix=$3; [ "$prefix" != - ] || prefix=''
+   [ -z "$prefix" ] || valid "$prefix" '^[a-f0-9]{1,32}$' || deny
+   r=$(db "SELECT rowid,code,seconds,CASE WHEN used IS NULL THEN 'Unused' ELSE 'Used' END FROM voucher WHERE ($status) AND code LIKE '$prefix%' AND ($4=0 OR rowid<$4) ORDER BY rowid DESC LIMIT 51") || deny
+   reply "$r";;
  history) full; r=$(db "SELECT datetime(stamp,'unixepoch'),slot,pulses,cents,seconds FROM receipt ORDER BY seq DESC LIMIT 200") || deny; reply "$r";;
  daily) full; r=$(db "SELECT date(stamp,'unixepoch'),count(*),sum(cents) FROM receipt GROUP BY 1 ORDER BY 1 DESC LIMIT 90") || deny; reply "$r";;
  voucher) full; uint "${2:-}" 2592000 || deny; code=$(random_hex); hex32 "$code" || deny; db "INSERT INTO voucher(code,seconds) VALUES('$code',$2)" || deny; reply "$code";;
