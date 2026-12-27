@@ -46,6 +46,13 @@ case "${1:-}" in
  history) full; r=$(db "SELECT datetime(stamp,'unixepoch'),slot,pulses,cents,seconds FROM receipt ORDER BY seq DESC LIMIT 200") || deny; reply "$r";;
  daily) full; r=$(db "SELECT date(stamp,'unixepoch'),count(*),sum(cents) FROM receipt GROUP BY 1 ORDER BY 1 DESC LIMIT 90") || deny; reply "$r";;
  voucher) full; uint "${2:-}" 2592000 || deny; code=$(random_hex); hex32 "$code" || deny; db "INSERT INTO voucher(code,seconds) VALUES('$code',$2)" || deny; reply "$code";;
+ slot-details)
+   rows=$(db "SELECT s.id,s.mode,count(r.seq),coalesce(sum(r.cents),0) FROM slot s LEFT JOIN receipt r ON r.slot=s.id GROUP BY s.id ORDER BY s.id") || deny
+   result=$(printf '%s\n' "$rows" | while IFS='|' read -r id mode n cents;do
+    [ -n "$id" ] || continue
+    state=offline;online "$id" && state=online
+    printf '%s|%s|%s|%s|%s\n' "$id" "$mode" "$state" "$n" "$cents"
+   done);reply "$result";;
  slot-devices) r=$(sh "$BP_HOME/probe.sh" slots) || deny;reply "$r";;
  map-slot) shift; [ "$#" -ge 2 ] || deny
    result=$(sh "$BP_HOME/configure-driver" "$@" 2>&1) || deny "${result:-Mapping unavailable}"

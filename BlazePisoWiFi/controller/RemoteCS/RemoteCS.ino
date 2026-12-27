@@ -392,11 +392,38 @@ bool verifyWifi(const String&ssid,const String&pass){
 void setupPortal(){
   startSetupAp();
 
+  web.on("/binding-status",[](){
+    if(!setupApOn || web.client().localIP()!=WiFi.softAPIP() || !web.authenticate("admin",cfg.apPass)){web.requestAuthentication();return;}
+    web.send(200,"text/plain",String("Wi-Fi connected: ")+(WiFi.status()==WL_CONNECTED?"yes":"no")+"\nServer authenticated: "+(pairedLink?"yes":"no")+"\nController ID: "+cfg.id+"\nStation address: "+WiFi.localIP().toString());
+  });
+  web.on("/bind",HTTP_POST,[](){
+    if(!setupApOn || web.client().localIP()!=WiFi.softAPIP() || web.hostHeader()!=WiFi.softAPIP().toString() || !web.authenticate("admin",cfg.apPass)){web.requestAuthentication();return;}
+    if(pendingPulses || insertMode || admissionFault){web.send(409,"text/plain","Finish the active coin session or resolve pending credit first.");return;}
+    IPAddress address;
+    String ssid=web.arg("s"),pass=web.arg("p"),id=web.arg("id"),key=web.arg("k");
+    if(!ssid.length()||ssid.length()>32||pass.length()>64||!address.fromString(web.arg("server"))||id.length()<1||id.length()>32||key.length()!=64){web.send(400,"text/plain","Check Wi-Fi name, server IPv4, controller ID and 64-digit pairing key.");return;}
+    for(char ch:key)if(!isxdigit(ch)){web.send(400);return;}
+    for(char ch:id)if(!isalnum(ch)&&ch!='_'&&ch!='-'){web.send(400);return;}
+    Config previous=cfg;
+    if(!verifyWifi(ssid,pass)){if(strlen(previous.ssid))WiFi.begin(previous.ssid,previous.pass);web.send(400,"text/plain","Wi-Fi connection failed. Check the 2.4 GHz network and password.");return;}
+    strlcpy(cfg.server,address.toString().c_str(),sizeof(cfg.server));
+    strlcpy(cfg.key,key.c_str(),sizeof(cfg.key));strlcpy(cfg.id,id.c_str(),sizeof(cfg.id));
+    if(exchange("POLL",freshNonce(),"-",0).length()==0){
+      cfg=previous;if(strlen(cfg.ssid))WiFi.begin(cfg.ssid,cfg.pass);
+      web.send(400,"text/plain","Wi-Fi connected, but the router did not authenticate this ID and key. Check the server address and pair the slot in admin.");return;
+    }
+    strlcpy(cfg.ssid,ssid.c_str(),sizeof(cfg.ssid));strlcpy(cfg.pass,pass.c_str(),sizeof(cfg.pass));
+    saveCfg();pairedLink=true;web.send(200,"text/plain","Wi-Fi connected and server binding verified. Board wiring can be configured separately.");
+  });
   web.on("/",[](){
     if(!setupApOn || web.client().localIP()!=WiFi.softAPIP() || web.hostHeader()!=WiFi.softAPIP().toString()){web.send(403);return;}
     if(!web.authenticate("admin",cfg.apPass)){web.requestAuthentication();return;}
-    String h="<meta name=viewport content='width=device-width'><h2>BlazePwifi Vendo</h2>"
+    String h="<style>body{font:16px system-ui;background:#f3f7f6;color:#193d36;max-width:660px;margin:24px auto;padding:20px}input,select,button{font:inherit;padding:9px;margin:5px;max-width:90%}fieldset{border:1px solid #bacfc7;border-radius:10px;margin-bottom:20px}button{background:#18634f;color:white;border:0;border-radius:5px}</style><meta name=viewport content='width=device-width'><h2>BlazePwifi Vendo</h2>"
       "<p>Setup AP is WPA2 protected. Save changes to reboot.</p>"
+      "<fieldset><legend>1. Connect and bind sub-vendo</legend><p>Use the routerâ€™s 2.4 GHz network. Create the matching slot in Blaze admin first.</p>"
+      "<form method=POST action=/bind>Wi-Fi name <input name=s required maxlength=32><br>Wi-Fi password <input name=p type=password maxlength=64><br>"
+      "Server IPv4 <input name=server required><br>Controller ID <input name=id required maxlength=32><br>Pairing key <input name=k type=password required minlength=64 maxlength=64><br><button>Connect and verify binding</button></form>"
+      "<a href=/binding-status>Check connection and binding</a></fieldset><details><summary>2. Board wiring and optional peripherals</summary>"
       "<form method=POST action=/save>SSID <input name=s autocomplete=off><br>"
       "Password <input name=p type=password><br>Server <input name=server value='"+String(cfg.server)+"'><br>"
       "Vendo key <input name=k type=password><br>ID <input name=id value='"+String(cfg.id)+"'><br>"
@@ -407,7 +434,7 @@ void setupPortal(){
       "<br>Display page button GPIO (active low to ground) <input name=button> Night lamp control GPIO <input name=lamp> Lamp active level <select name=lampHigh><option value=''>Select</option><option>0</option><option>1</option></select>"
       "<br>Insert indicator GPIO <input name=indicator> Indicator active level <select name=indicatorHigh><option value=''>Select</option><option>0</option><option>1</option></select></details>"
       "<label><input type=checkbox name=confirmed required> I verified logic levels, separate load power, pin routing and disabled state at reset.</label><label><input type=checkbox name=init>Initialize a blank controller filesystem</label><br><button>Save & reboot</button></form>"
-      "<p>STA: "+WiFi.localIP().toString()+"</p>";
+      "</details><p>STA: "+WiFi.localIP().toString()+"</p>";
     if(peripheralsOn && board.lamp>=0)h+="<form method=POST action=/lamp><button name=on value=1>Lamp on</button><button name=on value=0>Lamp off</button></form>";
     web.send(200,"text/html",h);
   });
@@ -616,7 +643,7 @@ void serviceConsole(){
   if(!Serial.available())return;
   char c=Serial.read();
   if(c!='\n'){if(c!='\r' && line.length()<260)line+=c;return;}
-  if(line=="SETUP" && setupApOn){Serial.println(String("Setup password: ")+cfg.apPass);}
+  if(line=="SETUP"){startSetupAp();Serial.println(String("Setup password: ")+cfg.apPass);}
   else if(line=="STATUS"){
     Serial.printf("STATUS wifi=%d auth=%d window=%d pending=%u ack=%d bench=%d fs=%d\n",
       WiFi.status()==WL_CONNECTED,pairedLink,insertMode,pendingPulses,verifiedAck,benchOnly,fsReady);

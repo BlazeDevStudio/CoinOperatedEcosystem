@@ -26,7 +26,7 @@ function changeAccount(body){
  if(a==='accounts remove'){demand(old!==actor,'You are currently using this account.');demand(users.delete(old),'Account unavailable.');return 'Removed';}
  demand(a==='accounts add'||users.has(old),'Account unavailable.');
  demand((a==='accounts edit'&&name===old)||!users.has(name),'That username is already in use.');
- demand((!pass&&a==='accounts edit')||(pass.length>=8&&pass.length<=128),'Use 8–128 characters.');
+ demand((!pass&&a==='accounts edit')||(pass.length>=8&&pass.length<=128),'Use 8â€“128 characters.');
  const value=pass||users.get(old);if(a==='accounts edit'){users.delete(old);if(actor===old)actor=name;}
  users.set(name,value);return 'Saved';
 }
@@ -39,9 +39,10 @@ async function mockAdmin(body){
  case 'summary':return [station.seconds+'|'+station.cents,station.sales.length+'|'+station.sales.reduce((n,s)=>n+s.cents,0),...station.sessions.map(s=>[s.mac,s.ip,left(s),s.held].join('|'))].join('\n');
  case 'overview':return ['Full','Demo station','12.6.20.1',10080,'42 of 128 MiB','18 MiB free',...Object.entries(station.slots).map(([id,m])=>id+'|'+m+'|online')].join('\n');
  case 'rate':{const seconds=num(a,1,86400),cents=num(b,1,100000);Object.assign(station,{seconds,cents});break;}
+ case 'slot-details':return Object.entries(station.slots).map(([id,mode])=>{const sales=station.sales.filter(s=>s.slot===id);return [id,mode,'online',sales.length,sales.reduce((n,s)=>n+s.cents,0)].join('|');}).join('\n');
  case 'slot-devices':return 'esp wireless\nserial /dev/ttyS2\nusb /dev/ttyUSB0\ngpio /dev/gpiochip0';
  case 'map-slot':
- case 'pair':demand(/^[A-Za-z0-9_-]{1,32}$/.test(a)&&!Object.hasOwn(Object.prototype,a),'Enter a valid slot name.');demand(['esp','serial','usb','gpio'].includes(b),'Select a connection.');station.slots[a]=b;break;
+ case 'pair':if(op==='pair')return '0'.repeat(64);demand(/^[A-Za-z0-9_-]{1,32}$/.test(a)&&!Object.hasOwn(Object.prototype,a),'Enter a valid slot name.');demand(['esp','serial','usb','gpio'].includes(b),'Select a connection.');station.slots[a]=b;break;
  case 'revoke':{const s=station.sessions.find(s=>s.mac===a.toLowerCase());demand(s,'Select a sample device from the table.');s.end=s.held=0;break;}
  case 'bandwidth':station.band=[num(a,0,1000000),num(b,0,1000000)];break;
  case 'history':return [...station.sales].reverse().map(s=>[new Date(s.stamp).toLocaleString(),s.slot,s.pulses,s.cents,s.seconds].join('|')).join('\n');

@@ -1,4 +1,4 @@
-# Blaze PisoWiFi 0.7.0-lab.7
+# Blaze PisoWiFi 0.7.0-lab.8
 
 ## Install
 
@@ -75,3 +75,5 @@ Expand **Universal Wireless Board v03 peripherals**. The optional HD44780 charac
 For the owner-supplied guest layout, pass `--portal-template "PORTAL DESIGN (2).zip"` to the normal build. Both editions and the offline admin preview use the pause-enabled 15.3 Blue HTML, CSS and coin animation from that archive. The build without this argument uses the included Blaze design. Full includes calendar sales totals and searchable voucher status.
 
 Coin purchases stay open for successive pulse batches. Each acknowledged batch is credited immediately and refreshes the 60-second idle window. Done and popup closure stop new collection. Page departure sends a best-effort close request. Already journaled batches can settle after closure and retries retain their original receipt. An eight-second slot handover interval allows controller cutoff and final pulse delivery. Router and ESP updates require laboratory verification with the actual acceptor.
+
+Wireless sub-vendo setup starts with ESP8266 setup in the Windows installer. Read the setup AP login over USB, join that Wi-Fi network, and open 192.168.4.1. Connect and bind sub-vendo validates the 2.4 GHz Wi-Fi connection and authenticated router response before saving. Obtain the controller ID, guest server address and pairing key from Coin slots → Configure binding. The sub-vendo table shows online status, receipt count and coin revenue. Hardware pin and LCD settings are configured separately.
