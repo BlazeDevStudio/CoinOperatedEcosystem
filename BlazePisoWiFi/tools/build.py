@@ -18,7 +18,7 @@ def package(edition, out, verifier=None, portal_template=None):
         files["payload/initial-admin.hash"] = verifier
     for name in ("common","schema.sql"):
         add("payload/"+name, "core/"+name)
-    for name in ("gate","service","driver","apply-schema","remote-config","backup","restore","bandwidth","configure-driver","accounts","web-access","set-address","check-web"):
+    for name in ("gate","service","driver","apply-schema","remote-config","system-settings","backup","restore","bandwidth","configure-driver","accounts","web-access","set-address","check-web"):
         add("payload/"+name,"openwrt/"+name)
     for name in ("uninstall.sh","probe.sh","install.sh"):
         add(name, "openwrt/"+name)
@@ -118,5 +118,5 @@ def main():
         p.error("Supply --esp-index and --esp-downloads to embed the current complete Arduino source")
     resources.update({source.name:source,'esptool.zip':args.esptool_zip})
     resources.update({'plink.exe':args.plink,'PuTTY-LICENCE':args.plink.parent/'LICENCE','probe.sh':ROOT/'openwrt/probe.sh'})
-    subprocess.run([str(csc),'/nologo','/target:winexe','/platform:anycpu','/optimize+','/reference:System.Windows.Forms.dll','/reference:System.Drawing.dll','/reference:System.IO.Compression.dll','/reference:System.IO.Compression.FileSystem.dll','/out:'+str(out/'BlazePisoWiFi-Installer.exe')]+['/resource:'+str(path)+','+name for name,path in resources.items()]+[str(f) for f in sorted((ROOT/'installer').glob('*.cs'))],check=True)
+    subprocess.run([str(csc),'/nologo','/codepage:65001','/target:winexe','/platform:anycpu','/optimize+','/reference:System.Windows.Forms.dll','/reference:System.Drawing.dll','/reference:System.IO.Compression.dll','/reference:System.IO.Compression.FileSystem.dll','/out:'+str(out/'BlazePisoWiFi-Installer.exe')]+['/resource:'+str(path)+','+name for name,path in resources.items()]+[str(f) for f in sorted((ROOT/'installer').glob('*.cs'))],check=True)
 if __name__=='__main__':main()

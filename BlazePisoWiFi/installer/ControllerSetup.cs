@@ -18,16 +18,17 @@ namespace Blaze {
 
   public ControllerSetup() {
    Text = "ESP8266 setup"; Font = new Font("Segoe UI",10); StartPosition = FormStartPosition.CenterParent;
-   ClientSize = new Size(640,395); MinimumSize = new Size(570,380);
+   ClientSize = new Size(760,540); MinimumSize = new Size(680,480);
+   BackColor=Color.FromArgb(241,246,243);
    var panel = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(16), ColumnCount = 1, RowCount = 6 };
    Controls.Add(panel);
    panel.Controls.Add(new Label { Text = "Wireless coin-slot controller", AutoSize = true, Font = new Font(Font,FontStyle.Bold) });
-   panel.Controls.Add(new Label { Text = "NodeMCU ESP8266  Ãƒâ€šÃ‚Â·  4 MB flash  Ãƒâ€šÃ‚Â·  USB", AutoSize = true, Margin = new Padding(3,4,3,12) });
+   panel.Controls.Add(new Label { Text = "NodeMCU ESP8266  ·  4 MB flash  ·  USB", AutoSize = true, Margin = new Padding(3,4,3,12) });
    var portRow = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true };
    panel.Controls.Add(portRow);portRow.Controls.Add(new Label { Text = "Serial port", AutoSize = true });portRow.Controls.Add(ports);
    var refresh = new Button { Text = "Refresh USB", AutoSize = true };portRow.Controls.Add(refresh);refresh.Click += (s,e) => RefreshPorts();
    panel.Controls.Add(controls);
-   Add("Flash firmware", Flash); Add("Start setup AP (USB)", SetupLogin); Add("Open controller setup", ct => {System.Diagnostics.Process.Start("http://192.168.4.1/");return Task.FromResult(0);}); Add("Save firmware (.bin)", ct => Export(Firmware,ct));
+   Add("Flash + start setup", Flash); Add("Reopen setup (USB)", SetupLogin); Add("Open controller setup", ct => {System.Diagnostics.Process.Start("http://192.168.4.1/");return Task.FromResult(0);}); Add("Save firmware (.bin)", ct => Export(Firmware,ct));
    Add("Export Arduino source (.zip)", ct => Export(Source,ct));
    panel.Controls.Add(log);panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
    panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -42,7 +43,7 @@ namespace Blaze {
    log.Text=ports.Items.Count==0?"No serial port detected. Firmware and Arduino source are available below.":"Select the controller port to flash its firmware.";
   }
   void Add(string title,Func<CancellationToken,Task> operation) {
-   var button=new Button { Text=title,AutoSize=true };controls.Controls.Add(button);
+   var button=new Button { Text=title,AutoSize=true,Padding=new Padding(8,6,8,6),FlatStyle=FlatStyle.Flat,BackColor=Color.White };controls.Controls.Add(button);
    button.Click+=async (s,e)=>{
     if(active!=null)return;
     using(active=new CancellationTokenSource()){
@@ -58,26 +59,14 @@ namespace Blaze {
   async Task Flash(CancellationToken ct){
    string port=ports.Text;
    await Window.FlashBoard(port,null,ct,Append,()=>MessageBox.Show(this,"Replace the detected 4 MB ESP8266 firmware on "+port+"?","Confirm firmware replacement",MessageBoxButtons.YesNo,MessageBoxIcon.Question)==DialogResult.Yes);
-   Append("Firmware written and verified by esptool. Next choose Start setup AP (USB), join the displayed Wi-Fi, then open controller setup.");
   }
   async Task SetupLogin(CancellationToken ct){
    string port=ports.Text;
-   string[] login=await Task.Run(()=>{
-    using(var serial=new SerialPort(port,115200){ReadTimeout=500,DtrEnable=false,RtsEnable=false}){
-     serial.Open();serial.DiscardInBuffer();serial.WriteLine("SETUP");
-     string data="";var until=DateTime.UtcNow.AddSeconds(8);
-     while(DateTime.UtcNow<until){ct.ThrowIfCancellationRequested();try{data+=serial.ReadExisting();}catch(TimeoutException){}
-      var ap=System.Text.RegularExpressions.Regex.Match(data,@"BlazePwifi setup AP: ([^\r\n]+)");
-
-      if(ap.Success)return new[]{ap.Groups[1].Value.Trim()};
-      Thread.Sleep(100);
-     }throw new IOException("No setup response. Wait for the controller to boot and try again.");
-    }
-   },ct);
+   string network=await Window.StartControllerSetup(port,ct);
    using(var dialog=new Form{Text="Connect to sub-vendo setup",Size=new Size(560,290),StartPosition=FormStartPosition.CenterParent}){
     var flow=new FlowLayoutPanel{Dock=DockStyle.Fill,FlowDirection=FlowDirection.TopDown,Padding=new Padding(15)};
     dialog.Controls.Add(flow);
-    flow.Controls.Add(new Label{Text="Join Wi-Fi network "+login[0],AutoSize=true});
+    flow.Controls.Add(new Label{Text="Join Wi-Fi network "+network,AutoSize=true});
     flow.Controls.Add(new Label{Text="This setup network is open. Join it and visit 192.168.4.1.\nSave the router Wi-Fi settings, then approve and configure the controller in Coin slots.",AutoSize=true});
     dialog.ShowDialog(this);
    }

@@ -173,6 +173,27 @@ namespace Blaze {
    if(!confirm())throw new OperationCanceledException();
    string fw=Transport.FileAsset("BlazePisoWiFi-ESP8266-RemoteCS.bin");
    log(await Transport.Run(tool,"--chip esp8266 --port "+port+" write-flash --flash-mode dio --flash-size 4MB 0x0 "+Transport.Quote(fw),null,ct));
+   log("Firmware verified. Starting the controller's open setup network...");
+   string network=await StartControllerSetup(port,ct);
+   log("Setup ready: join "+network+" (no password), then open http://192.168.4.1/. Choose a nearby Wi-Fi access point, save, and approve the controller in Coin slots.");
+  }
+  internal static Task<string> StartControllerSetup(string port,CancellationToken ct){
+   if(!Regex.IsMatch(port,"^COM[0-9]+$"))throw new IOException("Select an ESP serial port.");
+   return Task.Run(()=>{
+    using(var serial=new SerialPort(port,115200){ReadTimeout=500,DtrEnable=false,RtsEnable=false}){
+     serial.Open();string data="";var until=DateTime.UtcNow.AddSeconds(25);var next=DateTime.UtcNow.AddSeconds(2);
+     while(DateTime.UtcNow<until){
+      ct.ThrowIfCancellationRequested();
+      if(DateTime.UtcNow>=next){serial.Write("\nSETUP\n");next=DateTime.UtcNow.AddSeconds(2);}
+      data+=serial.ReadExisting();
+      var match=Regex.Match(data,@"BlazePwifi setup AP: (BlazePwifi-Vendo-[0-9a-fA-F]+)");
+      if(match.Success)return match.Groups[1].Value;
+      if(data.Length>8192)data=data.Substring(data.Length-4096);
+      Thread.Sleep(100);
+     }
+     throw new IOException("Firmware was written, but setup did not respond. Check USB power, then use Reopen setup (USB). Do not reflash just to retry setup.");
+    }
+   },ct);
   }
   internal static Task<string> GetFlashTool(CancellationToken ct){
    return Task.Run(()=>{

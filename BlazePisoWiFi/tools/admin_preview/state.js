@@ -26,7 +26,7 @@ function changeAccount(body){
  if(a==='accounts remove'){demand(old!==actor,'You are currently using this account.');demand(users.delete(old),'Account unavailable.');return 'Removed';}
  demand(a==='accounts add'||users.has(old),'Account unavailable.');
  demand((a==='accounts edit'&&name===old)||!users.has(name),'That username is already in use.');
- demand((!pass&&a==='accounts edit')||(pass.length>=8&&pass.length<=128),'Use 8Ã¢â‚¬â€œ128 characters.');
+ demand((!pass&&a==='accounts edit')||(pass.length>=8&&pass.length<=128),'Use 8–128 characters.');
  const value=pass||users.get(old);if(a==='accounts edit'){users.delete(old);if(actor===old)actor=name;}
  users.set(name,value);return 'Saved';
 }
@@ -34,6 +34,9 @@ async function mockAdmin(body){
  const [op,a,b]=body.split(' ');
  if(body==='accounts'||body.startsWith('accounts '))return changeAccount(body);
  switch(op){
+ case 'system-get':return [...(station.system||['Blaze-Demo','PST-8','1']),new Date().toLocaleString(),'Offline preview lab.10'].join('\n');
+ case 'system-save':station.system=body.split(' ').slice(1);break;
+ case 'bandwidth-get':return station.band.join(' ');
  case 'theme':return JSON.stringify(station.theme);
  case 'publish':station.theme=JSON.parse(body.slice(8));break;
  case 'summary':return [station.seconds+'|'+station.cents,station.sales.length+'|'+station.sales.reduce((n,s)=>n+s.cents,0),...station.sessions.map(s=>[s.mac,s.ip,left(s),s.held].join('|'))].join('\n');

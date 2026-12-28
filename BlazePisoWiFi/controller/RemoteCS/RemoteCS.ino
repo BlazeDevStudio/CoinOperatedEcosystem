@@ -1,5 +1,6 @@
 #include <ESP8266WiFi.h>
 #include <DNSServer.h>
+#include "SetupPage.h"
 #include <ESP8266WebServer.h>
 #include <ESP8266HTTPClient.h>
 #include <EEPROM.h>
@@ -49,6 +50,7 @@ struct Config {
   uint8_t coinActiveLow;
 };
 
+struct WifiChoice { char ssid[33];uint8_t mac[6];uint8_t channel; };
 Config cfg;
 ESP8266WebServer web(80);
 DNSServer setupDns;
@@ -397,12 +399,22 @@ String escapeHtml(String value){
 void setupPortal(){
  web.on("/",[](){
   if(!setupApOn||web.client().localIP()!=WiFi.softAPIP()){web.send(403);return;}
-  String page="<meta name=viewport content='width=device-width,initial-scale=1'><style>body{font:16px system-ui;max-width:560px;margin:30px auto;padding:20px;background:#f3f7f6;color:#143d31}label,input,button{display:block;margin:12px 0}input,button,select{font:inherit;padding:10px;max-width:95%}button{background:#17634f;color:white;border:0;border-radius:6px}</style><h1>Set up your sub-vendo</h1><p>Choose a 2.4 GHz network. After saving, the controller restarts and appears in the router admin for approval.</p><form method=POST action=/setup>";
-  page+="<label>Wi-Fi network<input name=ssid list=networks required maxlength=32></label><datalist id=networks>";
-  int count=WiFi.scanNetworks();
-  for(int i=0;i<count;i++)page+="<option value=\""+escapeHtml(WiFi.SSID(i))+"\">";
-  page+="</datalist><label>Wi-Fi password<input type=password name=password maxlength=64></label><label>Server IPv4 (leave blank to use the Wi-Fi gateway)<input name=server></label><label><input type=checkbox name=init>Initialize empty controller storage if this board has never been configured</label><button>Save and restart</button></form>";
-  web.send(200,"text/html",page);
+  web.send_P(200,"text/html; charset=utf-8",setupPage);
+ });
+ web.on("/scan",[](){
+  if(!setupApOn||web.client().localIP()!=WiFi.softAPIP()){web.send(403);return;}
+  int count=WiFi.scanComplete();
+  if(web.hasArg("start")&&count!=WIFI_SCAN_RUNNING){WiFi.scanDelete();WiFi.scanNetworks(true,true);web.send(202,"application/json","[]");return;}
+  if(count==WIFI_SCAN_RUNNING){web.send(202,"application/json","[]");return;}
+  if(count<0){web.send(503,"application/json","[]");return;}
+  String result="[";
+  for(int i=0;i<count;i++){
+   if(i)result+=",";
+   String ssid=WiFi.SSID(i),quoted;
+   for(unsigned j=0;j<ssid.length();j++){unsigned char c=ssid[j];if(c=='"'||c=='\\'){quoted+='\\';quoted+=char(c);}else if(c<32){char escaped[7];snprintf(escaped,sizeof(escaped),"\\u%04x",c);quoted+=escaped;}else quoted+=char(c);}
+   result+="{\"ssid\":\""+quoted+"\",\"bssid\":\""+WiFi.BSSIDstr(i)+"\",\"channel\":"+String(WiFi.channel(i))+",\"rssi\":"+String(WiFi.RSSI(i))+",\"open\":"+(WiFi.encryptionType(i)==ENC_TYPE_NONE?"true":"false")+"}";
+  }
+  web.send(200,"application/json",result+"]");
  });
  web.on("/setup",HTTP_POST,[](){
   if(!setupApOn||web.client().localIP()!=WiFi.softAPIP()){web.send(403);return;}
@@ -410,12 +422,22 @@ void setupPortal(){
   String ssid=web.arg("ssid"),password=web.arg("password"),server=web.arg("server");IPAddress ip;
   if(!ssid.length()||ssid.length()>32||password.length()>64||(server.length()&&!ip.fromString(server))){web.send(400,"text/plain","Check the network and server address.");return;}
   if(!fsReady){if(!web.hasArg("init")||LittleFS.begin()||!LittleFS.format()){web.send(409,"text/plain","Storage requires attention. Existing pending records must be recovered before setup.");return;}initPendingStore();}
+  WifiChoice choice{};String selected=web.arg("bssid");
+  if(selected.length()){
+   unsigned bytes[6];char extra;
+   if(selected.length()!=17||sscanf(selected.c_str(),"%2x:%2x:%2x:%2x:%2x:%2x%c",&bytes[0],&bytes[1],&bytes[2],&bytes[3],&bytes[4],&bytes[5],&extra)!=6){web.send(400,"text/plain","Select an access point from the scan results.");return;}
+   strlcpy(choice.ssid,ssid.c_str(),sizeof(choice.ssid));for(int i=0;i<6;i++)choice.mac[i]=bytes[i];choice.channel=web.arg("channel").toInt();
+   File file=LittleFS.open("/wifi-choice.new","w");
+   if(!file||file.write((uint8_t*)&choice,sizeof(choice))!=sizeof(choice)){web.send(500,"text/plain","Could not save the access point selection. Controller storage may be full or unavailable.");return;}file.close();
+   if(!LittleFS.rename("/wifi-choice.new","/wifi-choice")){web.send(500,"text/plain","Could not commit the access point selection. Your previous settings are retained.");return;}
+  }else LittleFS.remove("/wifi-choice");
   strlcpy(cfg.ssid,ssid.c_str(),sizeof(cfg.ssid));strlcpy(cfg.pass,password.c_str(),sizeof(cfg.pass));
   strlcpy(cfg.server,server.c_str(),sizeof(cfg.server));
   if(!strlen(cfg.key)){String key=freshNonce()+freshNonce()+freshNonce()+freshNonce();strlcpy(cfg.key,key.c_str(),sizeof(cfg.key));}
   String id="vendo-"+String(ESP.getChipId(),HEX);strlcpy(cfg.id,id.c_str(),sizeof(cfg.id));
   File disabled=LittleFS.open("/remote-disabled","w");disabled.close();
   EEPROM.put(0,cfg);if(!EEPROM.commit()){web.send(500,"text/plain","Settings could not be saved.");return;}
+  LittleFS.remove("/setup-required");
   web.send(200,"text/html","<meta name=viewport content='width=device-width'><h2>Settings saved</h2><p>Restarting. Rejoin your normal network and open the PisoWiFi administrator page to approve and configure this controller.</p>");delay(1500);ESP.restart();
  });
  web.onNotFound([](){
@@ -451,9 +473,15 @@ void syncRouter(){
  if(memcmp(&prior,&next,sizeof(next))!=0){delay(100);ESP.restart();}
 }
 
+void joinConfiguredWifi(){
+ WifiChoice choice{};File file=LittleFS.open("/wifi-choice","r");
+ if(file&&file.read((uint8_t*)&choice,sizeof(choice))==sizeof(choice)&&choice.ssid[32]==0&&String(choice.ssid)==cfg.ssid){
+  WiFi.begin(cfg.ssid,cfg.pass,0,choice.mac,true);
+ }else WiFi.begin(cfg.ssid,cfg.pass);
+}
 void connectSta(){
   if(!strlen(cfg.ssid))return;
-  WiFi.begin(cfg.ssid,cfg.pass);
+  joinConfiguredWifi();
   uint32_t t=millis();
   while(WiFi.status()!=WL_CONNECTED && millis()-t<12000){delay(250);yield();}
   if(WiFi.status()==WL_CONNECTED){wifiFailures=0;
@@ -591,21 +619,25 @@ void setup(){
     failClosedCoinCapture("CRITICAL: coin interrupt pin or handler is invalid; admission disabled.");
   }
   remoteEnabled=!LittleFS.exists("/remote-disabled");
-  setupPortal();WiFi.mode(WIFI_STA);connectSta();
+  const String build="lab.10";File prior=LittleFS.open("/setup-build","r");String installed=prior?prior.readString():String("");prior.close();
+  if(fsReady&&installed!=build){File marker=LittleFS.open("/setup-required","w");marker.close();File version=LittleFS.open("/setup-build","w");version.print(build);version.close();}
+  setupRequested=LittleFS.exists("/setup-required");
+  setupPortal();WiFi.mode(WIFI_STA);
+  if(setupRequested){WiFi.disconnect();startSetupAp();}else connectSta();
   if(!strlen(cfg.ssid)||WiFi.status()!=WL_CONNECTED)startSetupAp();
 }
 
 // Physical USB console. Pairing keeps outputs disabled until the operator
-// independently assigns and saves pin roles in the WPA2 setup interface.
+// independently assigns and saves pin roles in the router administrator interface.
 void serviceConsole(){
   static String line;
   if(!Serial.available())return;
   char c=Serial.read();
   if(c!='\n'){if(c!='\r' && line.length()<260)line+=c;return;}
-  if(line=="SETUP"){setupRequested=true;startSetupAp();Serial.println("Open setup AP; browse http://192.168.4.1");}
+  if(line=="SETUP"){File marker=LittleFS.open("/setup-required","w");marker.close();setupRequested=true;startSetupAp();Serial.println("Open setup AP; browse http://192.168.4.1");}
   else if(line=="STATUS"){
-    Serial.printf("STATUS wifi=%d auth=%d window=%d pending=%u ack=%d bench=%d fs=%d ap=%d enabled=%d\n",
-      WiFi.status()==WL_CONNECTED,pairedLink,insertMode,pendingPulses,verifiedAck,benchOnly,fsReady,setupApOn,remoteEnabled);
+    Serial.printf("STATUS wifi=%d auth=%d window=%d pending=%u ack=%d bench=%d fs=%d ap=%d enabled=%d bssid=%s\n",
+      WiFi.status()==WL_CONNECTED,pairedLink,insertMode,pendingPulses,verifiedAck,benchOnly,fsReady,setupApOn,remoteEnabled,WiFi.BSSIDstr().c_str());
   }else if(benchOnly && (line=="OPEN" || line=="SESSION" || line=="PAUSE" || line=="RESUME")){
     WiFiClient client;HTTPClient h;
     const String action=line=="OPEN"?String("open ")+cfg.id:line=="SESSION"?"status":line=="PAUSE"?"pause":"resume";
@@ -670,8 +702,8 @@ void loop(){
   web.handleClient();
   processCapturedCoinPulses();
 
-  if(WiFi.status()!=WL_CONNECTED && strlen(cfg.ssid) && millis()-lastPoll>8000){
-    WiFi.disconnect();WiFi.begin(cfg.ssid,cfg.pass);wifiFailures++;lastPoll=millis();
+  if(!setupRequested && WiFi.status()!=WL_CONNECTED && strlen(cfg.ssid) && millis()-lastPoll>8000){
+    WiFi.disconnect();joinConfiguredWifi();wifiFailures++;lastPoll=millis();
     if(wifiFailures>=maxWifiRetries&&!setupApOn)startSetupAp();
   }
 

@@ -53,9 +53,9 @@ function renderStatus(session, rate, slots) {
   byId('pause').disabled = !remaining || paused;
   byId('resume').disabled = !paused;
   const [seconds, cents] = rate.split('|').map(Number);
-  const price = 'Ã¢â€šÂ±'+(cents/100).toFixed(2);
+  const price = '₱'+(cents/100).toFixed(2);
   const duration = seconds%60 ? seconds+' seconds' : (seconds/60)+' minutes';
-  byId('rate').textContent = price+' Ã‚Â· '+duration;
+  byId('rate').textContent = price+' · '+duration;
   byId('rate-detail').textContent = price+' buys '+duration+'. Insert multiple coins, then tap Done.';
   const select = byId('slot'), last = select.value;
   select.replaceChildren(...slots.filter(Boolean).map(id => new Option(id,id)));
@@ -73,7 +73,7 @@ async function refresh() {
       if (token!==activeWindow) return;
       if(pulses>creditedPulses)playCue('credit');
       creditedPulses=pulses;
-      byId('message').textContent='â‚±'+(cents/100).toFixed(2)+' received Â· '+seconds+' seconds credited'+(left>0?' Â· Keep inserting coins Â· '+left+'s remaining':' Â· Collection ended');
+      byId('message').textContent='₱'+(cents/100).toFixed(2)+' received · '+seconds+' seconds credited'+(left>0?' · Keep inserting coins · '+left+'s remaining':' · Collection ended');
       if(left<=0){activeWindow='';byId('open').disabled=!byId('slot').value;}
 
     }
@@ -81,7 +81,7 @@ async function refresh() {
 }
 async function openWindow() {
   if (opening || activeWindow || !byId('slot').value) return;
-  if (preview) { byId('message').textContent = 'Preview Ã‚Â· Please insert coin'; return; }
+  if (preview) { byId('message').textContent = 'Preview · Please insert coin'; return; }
   opening = true;
   byId('open').disabled = true;
   try { activeWindow=await call('collect '+byId('slot').value); creditedPulses=0;byId('message').textContent='Please insert coins, then tap Done';if(closing)await finishCollection(); }

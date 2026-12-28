@@ -81,3 +81,28 @@ if(el('voucher-find')){
  el('refresh').addEventListener('click',openReports);
  openReports();
 }
+
+async function loadSystemSettings(){
+ if(location.hash!=='#system')return;
+ const form=el('system-settings');
+ try{
+  const [name,zone,ntp,time,version]=(await command('system-get')).split('\n');
+  el('system-name').value=name;
+  const zones=el('system-zone');
+  if(![...zones.options].some(o=>o.value===zone))zones.add(new Option('Current: '+zone,zone));
+  zones.value=zone;el('system-ntp').checked=ntp!=='0';
+  el('system-time').textContent=time;el('system-version').textContent=version;
+  form.querySelector('button').disabled=false;
+ }catch(e){el('system-status').textContent=e.message;}
+}
+el('system-settings').onsubmit=async event=>{
+ event.preventDefault();const button=event.currentTarget.querySelector('button');button.disabled=true;
+ try{el('system-status').textContent=await command(['system-save',el('system-name').value.trim(),el('system-zone').value,el('system-ntp').checked?1:0].join(' '));await loadSystemSettings();}
+ catch(e){el('system-status').textContent=e.message;}finally{button.disabled=false;}
+};
+async function loadNetworkSettings(){
+ if(location.hash!=='#network')return;
+ try{const [total,per]=(await command('bandwidth-get')).split(/\s+/);el('totalrate').value=total;if(el('clientrate'))el('clientrate').value=per;}
+ catch(e){el('result').textContent=e.message;}
+}
+for(const fn of [loadSystemSettings,loadNetworkSettings]){window.addEventListener('hashchange',fn);el('refresh').addEventListener('click',fn);fn();}

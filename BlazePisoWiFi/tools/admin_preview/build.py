@@ -26,11 +26,11 @@ def build(out):
      return h.replace('<script src="/customer.js"></script>',script(s))
     guest=child(False)
     bootstrap='const factoryTheme='+files['default-theme.json']+';\n'+(d/'state.js').read_text(encoding='utf-8-sig')+'\nfunction demoTheme(){return station.theme;}'
-    guest=guest.replace('<body>', '<body><aside style="text-align:center;padding:.6rem">Offline customer test Ã‚Â· simulated coins</aside>'+script(bootstrap))
+    guest=guest.replace('<body>', '<body><aside style="text-align:center;padding:.6rem">Offline customer test · simulated coins</aside>'+script(bootstrap))
     (out/'BlazePisoWiFi-Portal-Preview.html').write_text(guest,encoding='utf-8')
     h=files['admin/index.html'];s=files['admin/admin.js']
     s=s[:s.index('async function command(body)')]+'async function command(body){return mockAdmin(body);}\n'+s[s.index('async function refresh()'):]
-    s=s.replace("el('edition').textContent='Blaze PisoWiFi Ãƒâ€šÃ‚Â· '+edition","el('edition').textContent='Full edition Ãƒâ€šÃ‚Â· Offline mock'")
+    s=s.replace("el('edition').textContent='Blaze PisoWiFi · '+edition","el('edition').textContent='Full edition · Offline mock'")
     accounts=files['admin/accounts.js'];accounts=re.sub(r" if\(location.protocol !== 'https:'\) \{.*?\n \}","",accounts,flags=re.S)
     accounts=re.sub(r"  accountStatus.textContent = old === signedIn.*?\n  if\(old !== signedIn\)setTimeout\(loadAccounts,4500\);","  await loadAccounts();accountStatus.textContent='Saved for this tab. Signed in as '+actor;",accounts,flags=re.S)
     designer=files['admin/designer.js'];start=designer.index('      const defaults=');end=designer.index('saved=JSON.parse',start)
