@@ -1,4 +1,24 @@
-# Blaze PisoWiFi 0.7.0-lab.10
+# Blaze PisoWiFi 0.7.0-lab.11
+
+## Lab.11 operator changes
+
+- **Coin rate → Coin insertion timeout:** choose idle seconds after the last coin. This is not a total purchase deadline. New controller activity renews it even before a long pulse group is settled. An eight-second boundary grace prevents a pending final batch from being displaced by another customer. Explicit Done, popup X/ESC and the configured cancel button end collection. Captive-browser dismissal does not send Done; reopening the page recovers the purchase in that browser tab. Committed credit remains safe.
+- **Update both the router overlay and ESP firmware** for the immediate coin-activity renewal. The final controller build includes a sustained-press debounce and ignores cancel-button activity while no purchase is active. Physical pulse, relay and button behavior still needs owner acceptance on the actual board.
+- **Admin appearance:** blue zircon, turquoise, tanzanite or graphite presets; custom button, sidebar and background colors; compact/comfortable spacing. Settings persist on the router and are separate from customer-portal styling. The Windows installer and ESP setup use blue zircon/navy by default.
+- **Sessions:** select a client to add time, pause, resume or end a session. Finish its active coin collection before making an operator adjustment. Added time is audited separately and does not increase coin sales.
+- **Sales & vouchers (Full):** a clickable seven-day sales chart, date-and-slot income filtering, CSV export of up to 2,000 displayed receipts, and batches of up to 100 one-use time vouchers with CSV export. Narrow large report ranges for a complete export.
+- **Night lamp:** per-controller local-time schedules, including schedules across midnight. Manual on/off disables that schedule until re-enabled.
+- **Activity logs:** coin collection ending reasons and administrator-added time. **Backup** downloads the private configuration archive; restore remains in the Windows installer. Admin appearance and idle timeout are included in configuration backups.
+- **Customer portal → Splash page:** separate welcome HTML/CSS, enable switch, preview and optional auto-continue timing. **Customer sounds:** optionally repeat the supplied insertion MP3 until Done or timeout. Browser audio permissions apply; no audio is bundled by this change.
+- **Network:** actual interface/radio details and a link to native OpenWrt network settings when LuCI is available on the management address. Dedicated Blaze VLAN/WAN/Wi-Fi editors are not implemented in this revision.
+
+All 28 saved HTML/HTM pages in the owner's Downloads/ros directory were inspected as references. `docs/reference-admin-coverage.csv` maps covered controls and remaining gaps; this release does not claim full reference parity. Charging stations, media streaming and external activation infrastructure remain outside the product scope.
+
+## Lab.11 verification
+
+The isolated OpenWrt VM passed new-activity timeout renewal, duplicate-activity idempotency, grace-period slot ownership, final-batch renewal, schema upgrades, session adjustments without paid receipts, color and timeout persistence, date reports, voucher batches, midnight lamp schedules, backup contents and existing multi-coin/accounting tests. The packaged customer browser test passed 1+5+5+10 pulses in one purchase, no automatic Done on pagehide, reload recovery and explicit Done. The offline admin browser test covered saved palettes, session controls, report and voucher CSV, lamp settings, splash preview, repeat-sound setting and mobile layouts. Native Windows tests exported matching BIN/source archives, and installer embedding matched the packages.
+
+The owner is handling physical installation and testing. Lab.11 has not been deployed or flashed by the agent. Use **Install / Update** for the router, **Flash + start setup** for the ESP, then verify continuous mixed-coin insertion, timer renewal, explicit Done and the physical cancel button on the actual wiring.
 
 ## Install
 
@@ -73,7 +93,7 @@ Use the **LCD display** and **Button and indicators** groups in **Sub-vendos**. 
 
 For the owner-supplied guest layout, pass `--portal-template "PORTAL DESIGN (2).zip"` to the normal build. Both editions and the offline admin preview use the pause-enabled 15.3 Blue HTML, CSS and coin animation from that archive. The build without this argument uses the included Blaze design. Full includes calendar sales totals and searchable voucher status.
 
-Coin purchases stay open for successive pulse batches. Each acknowledged batch is credited immediately and refreshes the 60-second idle window. Done and popup closure stop new collection. Page departure sends a best-effort close request. Already journaled batches can settle after closure and retries retain their original receipt. An eight-second slot handover interval allows controller cutoff and final pulse delivery. Router and ESP updates require laboratory verification with the actual acceptor.
+Coin purchases stay open for successive pulse batches. Each acknowledged batch is credited immediately. New authenticated coin activity renews the configurable inactivity window (60 seconds by default; 30–600 seconds in Coin rate). Duplicate activity retries do not renew it again. Done and popup closure stop new collection. Page departure preserves the purchase, because captive browsers can dismiss themselves when internet starts. The router releases it after coin inactivity. Already journaled batches can settle after closure and retries retain their original receipt. An eight-second slot handover interval allows controller cutoff and final pulse delivery. Router and ESP updates require laboratory verification with the actual acceptor.
 
 
 Sub-vendo first setup uses an open Wi-Fi AP and captive page at 192.168.4.1. Saving the router Wi-Fi and optional server IP restarts the controller. The server defaults to the Wi-Fi gateway. The AP stays off when configured Wi-Fi connects and returns for connection recovery or an explicit USB SETUP request. Approve the waiting controller under Sub-vendos, review its configurable pins, then enable vending. Defaults are D0/GPIO16 night light, D7/GPIO13 enable, D6/GPIO12 coin input, D5/GPIO14 active-low cancel, D2/GPIO4 SDA and D1/GPIO5 SCL. LCD size, address, polarity and pulse timing are editable. Outputs stay disabled until approved and enabled. The cancel button stops the current purchase while previously received credit remains committed.

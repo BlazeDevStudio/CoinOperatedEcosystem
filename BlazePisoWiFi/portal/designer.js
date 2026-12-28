@@ -14,6 +14,7 @@
     el(key+'-play').onclick=()=>{if(sounds[key])new Audio(sounds[key]).play().catch(()=>msg.textContent='Cannot play this MP3.');else msg.textContent='Choose a sound first.';};
     el(key+'-clear').onclick=()=>{sounds[key]='';input.value='';preview();msg.textContent='Sound removed from draft';};
   }
+  el('splash-preview').onclick=()=>{preview();frame.contentWindow.postMessage({type:'blazeSplashPreview'},location.origin);};
   el('layout-example').onclick=()=>{el('custom_html').value=['header','purchase','coin-dialog','rates','session-controls','session-message','vouchers','details','footer'].map(k=>'<div data-component="'+k+'"></div>').join('\n');preview();};
   function values(){
     const theme={};
@@ -22,7 +23,7 @@
       theme[key]=field.type==='checkbox'?(field.checked?'1':'0'):field.value;
     }
     for(const key of ['custom_html','custom_css'])theme[key]=el(key).value;
-    return Object.assign(theme,sounds);
+    return Object.assign(theme,sounds,{sound_loop_open:el('sound-loop-open').checked?'1':'0',splash_enabled:el('splash-enabled').checked?'1':'0',splash_html:el('splash-html').value,splash_css:el('splash-css').value,splash_seconds:el('splash-seconds').value});
   }
   function preview(){
     if (!saved || !frame.contentWindow) return;
@@ -31,6 +32,7 @@
   }
   function fill(theme){
     for(const key of ['custom_html','custom_css'])el(key).value=theme[key]||'';
+    el('sound-loop-open').checked=theme.sound_loop_open==='1';el('splash-enabled').checked=theme.splash_enabled==='1';el('splash-html').value=theme.splash_html||'';el('splash-css').value=theme.splash_css||'';el('splash-seconds').value=theme.splash_seconds||'0';
     sounds={sound_open:theme.sound_open||'',sound_credit:theme.sound_credit||''};
     for(const key of Object.keys(sounds))el(key).value='';
     for(const key of Object.keys(labels)){

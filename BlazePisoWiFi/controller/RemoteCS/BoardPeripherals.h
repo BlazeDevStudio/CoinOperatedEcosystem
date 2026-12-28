@@ -57,11 +57,20 @@ void beginPeripherals(){
 }
 void updatePeripherals(){
  if(!peripheralsOn)return;
- static bool pressed=false;static uint32_t lastButton=0,lastDraw=0;
+ static bool sampledLow=false,stableLow=true,buttonArmed=false;static uint32_t buttonChanged=0,lastDraw=0;
  uint32_t now=millis();
  if(board.button>=0){
   bool low=digitalRead(board.button)==LOW;
-  if(low&&!pressed&&now-lastButton>180){cancelTarget=activeTarget.length()?activeTarget:pendingTarget;cancelRequested=true;lastButton=now;}pressed=low;
+  if(low!=sampledLow){sampledLow=low;buttonChanged=now;}
+  if(now-buttonChanged>=150 && stableLow!=sampledLow){
+    stableLow=sampledLow;
+    if(!stableLow)buttonArmed=true;
+    else if(buttonArmed){
+      buttonArmed=false;
+      String target=activeTarget.length()?activeTarget:pendingTarget;
+      if((insertMode||pendingPulses)&&target.length()==32){cancelTarget=target;cancelRequested=true;}
+    }
+  }
  }
  if(board.indicator>=0)writeLogical(board.indicator,insertMode&&!admissionFault,board.indicatorHigh);
  if(board.lamp>=0)writeLogical(board.lamp,nightOn,board.lampHigh);

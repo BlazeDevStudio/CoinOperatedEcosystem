@@ -27,9 +27,9 @@ function mountTab(){
 }
 el('reset-demo').onclick=()=>{
  if(!confirm('Reset sample station data and demo accounts? Your review notes will be kept.'))return;
- station=fresh();remember();location.reload();
+ station=fresh();coinWindow=null;remember();location.reload();
 };
 document.querySelector('#clients').onclick=e=>{
- const row=e.target.closest('tr');if(row?.cells.length===4){el('mac').value=row.cells[0].textContent;el('mac').focus();}
+ const row=e.target.closest('tr');if(row?.cells.length===4){el('session-owner').value=row.cells[0].textContent;el('session-owner').focus();}
 };
 reviewCount();window.addEventListener('hashchange',mountTab);mountTab();

@@ -10,11 +10,15 @@ if [ "${HTTPS:-}" = on ] && [ "${SERVER_PORT:-}" = 8448 ];then
 else
  valid "$admin_key" '^[0-9a-f]{64}$' && [ "${REMOTE_ADDR:-}" = 127.0.0.1 ] && [ "${HTTP_AUTHORIZATION:-}" = "Bearer $admin_key" ] || deny
 fi
-read_post 98304 || deny
+read_post 196608 || deny
 case "$body" in accounts|'accounts '*) printf '%s\n' "$body" | sh "$BP_HOME/accounts";exit;;esac
 IFS=' '; set -- $body
 full() { [ "$(cat "$BP_HOME/edition")" = Full ] || deny 'Full edition required'; }
 case "${1:-}" in
+ chart|appearance-get|appearance-save|coin-policy-get|coin-policy-save|session-manage|report-range|voucher-batch|lamp-get|lamp-save|collection-log|adjustment-log|network-info)
+   r=$(sh "$BP_HOME/admin-operations" "$@" 2>&1) || deny "${r:-Invalid settings}"
+   reply "$r";;
+ backup-export) r=$(sh "$BP_HOME/backup") || deny;reply "$r";;
  system-get|system-save)
    op=${1#system-};shift
    r=$(sh "$BP_HOME/system-settings" "$op" "$@" 2>&1) || deny "${r:-System settings unavailable}"
@@ -54,7 +58,7 @@ case "${1:-}" in
  remote-lamp)
    slot_id "${2:-}" && [ -f "$BP_DATA/keys/$2" ] || deny
    case "${3:-}" in 0|1);;*)deny;;esac
-   mkdir -p "$BP_DATA/remote";printf '%s\n' "$3" > "$BP_DATA/remote/$2.lamp";reply Saved;;
+   mkdir -p "$BP_DATA/remote";rm -f "$BP_DATA/remote/$2.schedule";printf '%s\n' "$3" > "$BP_DATA/remote/$2.lamp";reply Saved;;
  remote-pending) r=$(sh "$BP_HOME/remote-config" pending) || deny;reply "$r";;
  remote-approve|remote-get|remote-save)
    op=${1#remote-};shift

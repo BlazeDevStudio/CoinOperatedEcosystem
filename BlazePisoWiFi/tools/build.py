@@ -18,7 +18,7 @@ def package(edition, out, verifier=None, portal_template=None):
         files["payload/initial-admin.hash"] = verifier
     for name in ("common","schema.sql"):
         add("payload/"+name, "core/"+name)
-    for name in ("gate","service","driver","apply-schema","remote-config","system-settings","backup","restore","bandwidth","configure-driver","accounts","web-access","set-address","check-web"):
+    for name in ("gate","service","driver","apply-schema","remote-config","admin-operations","lamp-state","system-settings","backup","restore","bandwidth","configure-driver","accounts","web-access","set-address","check-web"):
         add("payload/"+name,"openwrt/"+name)
     for name in ("uninstall.sh","probe.sh","install.sh"):
         add(name, "openwrt/"+name)
@@ -29,6 +29,7 @@ def package(edition, out, verifier=None, portal_template=None):
     full = edition=="Full"
     add("payload/controller/cgi-bin/enroll","openwrt/enroll")
     add("payload/admin/remote.js","portal/remote.js")
+    add("payload/admin/management.js","portal/management.js")
     add("payload/save-theme","openwrt/save-theme")
     add("payload/local-admin","openwrt/local-admin")
     add("payload/uplink-cgi/access","openwrt/uplink-api")
@@ -42,7 +43,7 @@ def package(edition, out, verifier=None, portal_template=None):
     owner_html = None
     if portal_template:
         owner_html, css, animation = owner_portal(portal_template, (ROOT/"portal/customer.html").read_text(encoding="utf-8"))
-        files["payload/customer/customer.css"] = css.encode()
+        files["payload/customer/customer.css"] = (css+"\n.blaze-splash"+(ROOT/"portal/customer.css").read_text(encoding="utf-8").split(".blaze-splash",1)[1]).encode()
         files["payload/customer/coin-insert.gif"] = animation
         defaults = json.loads(files["payload/default-theme.json"])
         defaults.update(accent="#0000ff", accent2="#00ffff", background="#000000", text="#ffffff")

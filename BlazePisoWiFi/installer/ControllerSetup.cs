@@ -19,7 +19,7 @@ namespace Blaze {
   public ControllerSetup() {
    Text = "ESP8266 setup"; Font = new Font("Segoe UI",10); StartPosition = FormStartPosition.CenterParent;
    ClientSize = new Size(760,540); MinimumSize = new Size(680,480);
-   BackColor=Color.FromArgb(241,246,243);
+   BackColor=Color.FromArgb(239,245,251);
    var panel = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(16), ColumnCount = 1, RowCount = 6 };
    Controls.Add(panel);
    panel.Controls.Add(new Label { Text = "Wireless coin-slot controller", AutoSize = true, Font = new Font(Font,FontStyle.Bold) });

@@ -7,6 +7,17 @@ cat > "$d/input.tgz"; [ "$(wc -c < "$d/input.tgz")" -le 1048576 ]
 tar -xOzf "$d/input.tgz" rate > "$d/rate"
 IFS='|' read -r sec cents < "$d/rate";uint "$sec" 86400 && uint "$cents" 100000
 tar -xOzf "$d/input.tgz" slots > "$d/slots"
+policy=''
+if tar -tzf "$d/input.tgz" | grep -qx coin-idle;then
+ idle=$(tar -xOzf "$d/input.tgz" coin-idle);uint "$idle" 600 && [ "$idle" -ge 30 ]
+ policy="UPDATE coin_policy SET idle_seconds=$idle WHERE id=1;"
+fi
+if tar -tzf "$d/input.tgz" | grep -qx admin-appearance;then
+ tar -xOzf "$d/input.tgz" admin-appearance > "$d/admin-appearance"
+ read -r primary sidebar background density extra < "$d/admin-appearance";[ -z "$extra" ]
+ for color in "$primary" "$sidebar" "$background";do valid "$color" '^#[a-fA-F0-9]{6}$';done
+ case "$density" in compact|comfortable);;*)exit 1;;esac
+fi
 mkdir "$d/keys"
 while IFS='|' read -r id mode;do
  slot_id "$id" || exit 1
@@ -25,12 +36,13 @@ if tar -tzf "$d/input.tgz" | grep -qx portal.json;then
  sh "$BP_HOME/save-theme" < "$d/portal.json"
 fi
 for key in "$d"/keys/*;do [ ! -f "$key" ] || cp "$key" "$BP_DATA/keys/";done
-db "BEGIN IMMEDIATE; UPDATE rate SET seconds=$sec,cents=$cents; $(cat "$d/sql") COMMIT;"
+db "BEGIN IMMEDIATE; UPDATE rate SET seconds=$sec,cents=$cents;$policy $(cat "$d/sql") COMMIT;"
 if tar -xOzf "$d/input.tgz" bandwidth > "$d/bandwidth" 2>/dev/null;then
  read -r total per < "$d/bandwidth"
  for n in "$total" "$per";do [ "$n" = 0 ] || uint "$n" 1000000 || exit 1;done
  [ "$(cat "$BP_HOME/edition")" = Full ] || per=0
  printf '%s %s\n' "$total" "$per" > "$BP_DATA/bandwidth.new";mv "$BP_DATA/bandwidth.new" "$BP_DATA/bandwidth"
 fi
+[ ! -f "$d/admin-appearance" ] || cp "$d/admin-appearance" "$BP_DATA/admin-appearance"
 /etc/init.d/blazepiso restart
 echo 'Rate and verified slot settings restored. Existing receipts and session balances preserved.'

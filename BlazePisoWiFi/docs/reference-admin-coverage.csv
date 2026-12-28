@@ -1,0 +1,29 @@
+﻿Saved reference page,Lab.11 status,Implemented or existing behavior,Remaining / excluded
+Blaze Systems active users.html,Expanded,Session list; add time; pause/resume; end session; operator-adjustment log,"User aliases, per-user validity, data quotas and per-user upload/download limits"
+Blaze Systems backup restore.html,Partial,Admin configuration export; installer restore; saved colors and idle timeout included,Browser restore and financial database disaster-recovery workflow
+Blaze Systems chargiung station.html,Outside PisoWiFi scope,Preserved as a reference,Charging-station product remains excluded
+Blaze Systems coin settings.html,Expanded,Coin-to-time/value rates; adjustable inactivity timeout reset by fresh coin activity,"Bonus tiers, per-vendo rate overrides, data plans and validity limits"
+Blaze Systems custom sounds.html,Expanded,Upload/preview/clear MP3 coin and insertion cues; repeat insertion cue until Done/timeout,Independent mute switches that retain the uploaded audio
+Blaze Systems customer home page.html,Partial,Provided portal template used in packages; direct HTML/CSS; preview; publish; palettes and labels,"Media picker, banner/background upload UI and named saved-template library"
+Blaze Systems general.html,Partial,Hotspot name in portal designer; router hostname in System settings; independent admin colors,Reference internet-detection blocking policy
+Blaze Systems guest accounts.html,Partial,Accounts panel for administrator accounts,Restricted guest-operator roles
+Blaze Systems income reports.html,Expanded,Date and slot filter; exact totals; receipt rows; CSV export; seven-day chart,Income-credit enforcement and destructive report-clearing controls
+Blaze Systems logs.html,Partial,Coin-collection ending reasons; operator-added time; receipt reports; voucher used/unused inventory,Full token expiration/deletion and advanced token-log filters
+Blaze Systems media station.html,Outside PisoWiFi scope,Preserved as a reference,Media center and paid video streaming remain excluded
+Blaze Systems my profile.html,Covered for admin credentials,Change usernames/passwords only through Accounts,First/last-name profile fields
+Blaze Systems night lamp.html,Expanded,Per-controller daily on/off schedule including midnight; manual on/off; configurable pin and polarity,Physical lamp test by owner
+Blaze Systems other settings.html,Not implemented,Existing local authentication and paid-access enforcement preserved,"Domain allow/block management, MAC transfer and sharing policies"
+Blaze Systems pin setttinhs.html,Partial,Capability-based local mapping; remote Coin In/enable/button/lamp/LCD settings,Hardware-specific charging pins are outside scope; electrical verification remains required
+Blaze Systems remote monitor.html,Outside current local deployment,Existing local management address /pisowifiadmin,External tunnel provider and cloud-monitor integration
+Blaze Systems speed tests.html,Not implemented,Network diagnostics and router health,Measured internet throughput test
+Blaze Systems splash page.html,Expanded,"Separate splash HTML/CSS controls, enable, preview, auto-continue timing",Image/media upload and effect presets
+Blaze Systems time zone settings.html,Partial,Time-zone presets; existing zone preserved; NTP setting and router time,Complete IANA timezone selector
+Blaze Systems VLAN.html,Native OpenWrt / pending integration,Actual interface inventory and LuCI network link when available,Dedicated Blaze VLAN creation and port assignment UI
+Blaze Systems vouchers.html,Expanded,One-use time vouchers; batches up to 100; CSV export; used/unused search,"Price templates, data vouchers, validity limits and printable ticket templates"
+Blaze Systems wan.html,Native OpenWrt / pending integration,Routes/interfaces and LuCI network link when available,Dedicated Blaze DHCP/static/PPPoE form
+Blaze Systems wifi settings (only applicable if board used has built in wifi.internal ap.otherwise traffic pisowifi via vlan or lan config.external AP.html,Native OpenWrt / pending integration,Actual interface inventory and LuCI network link when available,Dedicated Blaze VLAN creation and port assignment UI
+Blaze Systems.html,Existing,Authenticated admin login and Accounts management,Reference login-page presentation
+Blaze Systemsnight lamp.html,Expanded,Per-controller daily on/off schedule including midnight; manual on/off; configurable pin and polarity,Physical lamp test by owner
+index.htm,Outside PisoWiFi scope,Preserved as a reference,Charging-station product remains excluded
+Sub Vendo - Blaze Systems.html,Expanded,Open setup AP; Wi-Fi scan by MAC; server approval; configurable pins; status/sales; lamp schedule,Friendly controller names and controller-to-VLAN assignment
+wifi.htm,Native OpenWrt / pending integration,"Detected radio, SSID, MAC and channel information; native network link",Dedicated Blaze radio/SSID/password/channel editor

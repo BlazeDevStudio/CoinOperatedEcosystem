@@ -1,0 +1,17 @@
+#!/bin/sh
+set -efu
+. /usr/lib/blazepiso/common
+slot_id "${1:-}" || exit 1
+if [ -f "$BP_DATA/remote/$1.schedule" ];then
+ read -r enabled on off < "$BP_DATA/remote/$1.schedule"
+ if [ "$enabled" = 1 ];then
+  now=$(date +%H%M);on=$(printf '%s' "$on" | tr -d :);off=$(printf '%s' "$off" | tr -d :)
+  if [ "$on" -lt "$off" ];then
+   if [ "$now" -ge "$on" ] && [ "$now" -lt "$off" ];then echo 1;else echo 0;fi
+  else
+   if [ "$now" -ge "$on" ] || [ "$now" -lt "$off" ];then echo 1;else echo 0;fi
+  fi
+  exit
+ fi
+fi
+cat "$BP_DATA/remote/$1.lamp" 2>/dev/null || echo 0

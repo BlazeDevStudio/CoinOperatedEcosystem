@@ -24,7 +24,7 @@ new_window() (
  token=$(random_hex); hex32 "$token" || return 1
  # The browser holds the purchase ID. Each authenticated controller batch gets
  # a separate one-use ticket whose client and rate survive closure and reassignment.
- free="SELECT id FROM slot WHERE id='$1' AND (target IS NULL OR until_at<=unixepoch())
+ free="SELECT id FROM slot WHERE id='$1' AND (target IS NULL OR until_at<=unixepoch()-8)
  AND NOT EXISTS(SELECT 1 FROM collection WHERE slot='$1' AND closed>unixepoch()-8)"
  register=""; result="SELECT target FROM slot WHERE id='$1' AND owner='$2' AND ip='$3' AND until_at>unixepoch()"
  if [ "${4:-}" = multi ];then
@@ -32,12 +32,25 @@ new_window() (
   result="SELECT c.id FROM collection c JOIN slot s ON s.id=c.slot WHERE c.slot='$1' AND c.owner='$2' AND c.ip='$3' AND c.closed=0 AND s.until_at>unixepoch()"
  fi
  db "BEGIN IMMEDIATE;
+ INSERT OR IGNORE INTO collection_end SELECT id,slot,unixepoch(),'idle-timeout' FROM collection WHERE slot IN ($free) AND closed=0;
  DELETE FROM collection WHERE slot IN ($free);
  $register
- UPDATE slot SET target=lower(hex(randomblob(16))),owner='$2',ip='$3',until_at=unixepoch()+60,
+ UPDATE slot SET target=lower(hex(randomblob(16))),owner='$2',ip='$3',until_at=unixepoch()+(SELECT idle_seconds FROM coin_policy WHERE id=1),
  seconds=(SELECT seconds FROM rate), cents=(SELECT cents FROM rate) WHERE id IN ($free);
  $result; COMMIT;"
 )
+note_activity() {
+ slot_id "$1" && hex16 "$2" && hex32 "$3" && uint "$4" 255 || return 1
+ db "BEGIN IMMEDIATE;
+ INSERT INTO coin_activity(target,nonce,pulses)
+ SELECT '$3','$2',$4 FROM slot s JOIN collection c ON c.slot=s.id
+ WHERE s.id='$1' AND s.mode='esp' AND s.target='$3' AND c.closed=0 AND s.until_at>=unixepoch()-8
+ ON CONFLICT(target) DO UPDATE SET pulses=excluded.pulses WHERE coin_activity.nonce=excluded.nonce AND coin_activity.pulses<excluded.pulses;
+ UPDATE slot SET until_at=unixepoch()+(SELECT idle_seconds FROM coin_policy WHERE id=1)
+ WHERE id='$1' AND target='$3' AND changes()=1;
+ SELECT CASE WHEN EXISTS(SELECT 1 FROM slot WHERE id='$1' AND target='$3' AND until_at>unixepoch()) THEN 'active' ELSE 'closed' END;
+ COMMIT;"
+}
 commit_event() {
  slot_id "$1" && hex16 "$2" && hex32 "$3" && uint "$4" 255 || return 1
  case "${5:-}" in esp|gpio|serial|usb);;*) return 1;;esac

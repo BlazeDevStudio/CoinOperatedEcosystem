@@ -58,11 +58,11 @@ namespace Blaze {
   readonly Label status=new Label();readonly ProgressBar progress=new ProgressBar();
   Route route; string pin,verifiedAddress,capabilities;CancellationTokenSource active,tunnel;
   public Window(){
-   Text="Blaze PisoWiFi Installer";BackColor=Color.FromArgb(240,245,243);ClientSize=new Size(915,700);MinimumSize=new Size(760,620);AutoScaleMode=AutoScaleMode.Dpi;Font=new Font("Segoe UI",10);
+   Text="Blaze PisoWiFi Installer";BackColor=Color.FromArgb(239,245,251);ClientSize=new Size(915,700);MinimumSize=new Size(760,620);AutoScaleMode=AutoScaleMode.Dpi;Font=new Font("Segoe UI",10);
    var grid=new TableLayoutPanel{Dock=DockStyle.Fill,Padding=new Padding(18),RowCount=7,ColumnCount=1};Controls.Add(grid);
    grid.RowStyles.Add(new RowStyle(SizeType.Absolute,88));
-   var banner=new Panel{Dock=DockStyle.Fill,BackColor=Color.FromArgb(19,57,48),Padding=new Padding(16,8,16,8)};
-   banner.Controls.Add(new Label{Dock=DockStyle.Bottom,Text="Router installation  /  Controller setup",ForeColor=Color.FromArgb(185,222,205),Height=24});
+   var banner=new Panel{Dock=DockStyle.Fill,BackColor=Color.FromArgb(16,38,61),Padding=new Padding(16,8,16,8)};
+   banner.Controls.Add(new Label{Dock=DockStyle.Bottom,Text="Router installation  /  Controller setup",ForeColor=Color.FromArgb(154,215,237),Height=24});
    banner.Controls.Add(new Label{Dock=DockStyle.Top,Text="Blaze PisoWiFi",ForeColor=Color.White,Font=new Font("Segoe UI",21,FontStyle.Bold),Height=40});grid.Controls.Add(banner);
    fields.Dock=DockStyle.Fill;fields.AutoScroll=true;grid.RowStyles.Add(new RowStyle(SizeType.Absolute,180));grid.Controls.Add(fields);
    Field("Network adapter",adapters,360);Field("Router address",hosts,165);password.UseSystemPasswordChar=true;Field("Root password",password,170);
@@ -87,11 +87,11 @@ namespace Blaze {
    FormClosing+=(s,e)=>{if(active!=null)active.Cancel();Reset();};
   }
   void Group(string title,FlowLayoutPanel body,int width){
-   var card=new GroupBox{Text=title,Width=width,Height=165,Padding=new Padding(7),ForeColor=Color.FromArgb(28,81,63),BackColor=Color.White};
+   var card=new GroupBox{Text=title,Width=width,Height=165,Padding=new Padding(7),ForeColor=Color.FromArgb(26,70,105),BackColor=Color.White};
    body.Dock=DockStyle.Fill;body.AutoScroll=true;card.Controls.Add(body);actions.Controls.Add(card);
   }
   void Field(string label,Control c,int width){var box=new FlowLayoutPanel{FlowDirection=FlowDirection.TopDown,WrapContents=false,Width=width+8,Height=70};box.Controls.Add(new Label{Text=label,AutoSize=true});c.Width=width;box.Controls.Add(c);fields.Controls.Add(box);}
-  void Button(string label,Func<Task> handler){var b=new Button{Text=label,AutoSize=true,FlatStyle=FlatStyle.Flat,Padding=new Padding(7,3,7,3),BackColor=label=="Connect"||label=="Install / Update"?Color.FromArgb(28,98,77):Color.White,ForeColor=label=="Connect"||label=="Install / Update"?Color.White:Color.FromArgb(29,61,50)};b.FlatAppearance.BorderColor=Color.FromArgb(166,194,181);var group=label=="Set slot"||label=="ESP8266 setup"?controller:new[]{"Discover","Connect","Install / Update","Verify","Dashboard","Web login"}.Contains(label)?primary:maintenance;group.Controls.Add(b);b.Click+=async (s,e)=>{
+  void Button(string label,Func<Task> handler){var b=new Button{Text=label,AutoSize=true,FlatStyle=FlatStyle.Flat,Padding=new Padding(7,3,7,3),BackColor=label=="Connect"||label=="Install / Update"?Color.FromArgb(6,120,158):Color.White,ForeColor=label=="Connect"||label=="Install / Update"?Color.White:Color.FromArgb(24,53,80)};b.FlatAppearance.BorderColor=Color.FromArgb(163,190,211);var group=label=="Set slot"||label=="ESP8266 setup"?controller:new[]{"Discover","Connect","Install / Update","Verify","Dashboard","Web login"}.Contains(label)?primary:maintenance;group.Controls.Add(b);b.Click+=async (s,e)=>{
    if(active!=null)return;active=new CancellationTokenSource();progress.Style=ProgressBarStyle.Marquee;fields.Enabled=false;status.Text=label+"…";
    try{await handler();Log(label+" completed.");}catch(Exception ex){Log(ex is OperationCanceledException?"Cancelled. Reconnect and verify router state.":ex.Message);}finally{active.Dispose();active=null;progress.Style=ProgressBarStyle.Blocks;fields.Enabled=true;}
   };}

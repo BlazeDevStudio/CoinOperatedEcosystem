@@ -12,13 +12,15 @@ case "${1:-}" in
    [ -n "$purchase" ] || deny 'Coin slot is busy'; reply "$purchase";;
  finish) hex32 "${2:-}" || deny
    db "BEGIN IMMEDIATE;
+    INSERT OR IGNORE INTO collection_end SELECT id,slot,unixepoch(),'done' FROM collection WHERE id='$2' AND owner='$mac' AND ip='$REMOTE_ADDR' AND closed=0;
     UPDATE slot SET target=NULL,owner=NULL,ip=NULL,until_at=0 WHERE id IN
      (SELECT slot FROM collection WHERE id='$2' AND owner='$mac' AND ip='$REMOTE_ADDR' AND closed=0);
     UPDATE collection SET closed=unixepoch() WHERE id='$2' AND owner='$mac' AND ip='$REMOTE_ADDR' AND closed=0;
     COMMIT;" || deny; reply Done;;
  collection-progress) hex32 "${2:-}" || deny
    result=$(db "SELECT coalesce((SELECT max(0,s.until_at-unixepoch()) FROM collection c JOIN slot s ON s.id=c.slot WHERE c.id='$2' AND c.owner='$mac' AND c.ip='$REMOTE_ADDR' AND c.closed=0),0),
-    coalesce(sum(r.pulses),0),coalesce(sum(r.cents),0),coalesce(sum(r.seconds),0)
+    coalesce(sum(r.pulses),0),coalesce(sum(r.cents),0),coalesce(sum(r.seconds),0),
+    CASE WHEN EXISTS(SELECT 1 FROM collection c JOIN slot s ON s.id=c.slot WHERE c.id='$2' AND c.owner='$mac' AND c.ip='$REMOTE_ADDR' AND c.closed=0 AND s.target IS NOT NULL AND s.until_at>=unixepoch()-8) THEN 'open' ELSE 'closed' END
     FROM collection_ticket t JOIN receipt r ON r.target=t.target AND r.owner='$mac' AND r.ip='$REMOTE_ADDR' WHERE t.purchase='$2'") || deny
    reply "$result";;
  progress) hex32 "${2:-}" || deny

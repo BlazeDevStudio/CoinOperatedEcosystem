@@ -1,11 +1,11 @@
 const byId = id => document.getElementById(id);
 const preview = location.pathname.endsWith('/preview.html');
 let remaining = 0, paused = false, anchor = performance.now();
-let opening = false, activeWindow = '', creditedPulses = 0, closing = false;
+let opening = false, activeWindow = sessionStorage.getItem('blaze-purchase')||'', creditedPulses = 0, closing = false;
 
 const layoutRoot=document.querySelector('.shell');
 const components=new Map([...layoutRoot.children].map((node,i)=>[node.dataset.part || [ "header","purchase","coin-dialog","rates","session-controls","session-message",...(byId("voucher-panel")?["vouchers"]:[]),"details","footer" ][i],node]));
-let layoutText=null, eventSounds={};
+let layoutText=null, eventSounds={}, openAudio=null, creditAudio=null, loopOpen=false, currentTheme={};
 const customStyle=document.createElement('style');document.head.append(customStyle);
 function applyLayout(source){
  if(source===layoutText)return;
@@ -25,8 +25,22 @@ function applyLayout(source){
  for(const [part,node] of components)if(!used.has(part))out.append(node);
  layoutRoot.replaceChildren(out);
 }
-function playCue(kind){const src=eventSounds[kind];if(src&&src.startsWith('data:audio/mpeg;base64,'))new Audio(src).play().catch(()=>{});}
+function stopOpenSound(){if(openAudio){openAudio.pause();openAudio=null;}}
+function playCue(kind){const src=eventSounds[kind];if(!src||!src.startsWith('data:audio/mpeg;base64,'))return;const sound=new Audio(src);if(kind==='open'){stopOpenSound();openAudio=sound;sound.loop=loopOpen;}else{if(creditAudio)creditAudio.pause();creditAudio=sound;}sound.play().catch(()=>{});}
+const splash=document.createElement('dialog');splash.className='blaze-splash';splash.innerHTML='<div class="splash-content"></div><button type="button">Continue to Wi-Fi</button>';document.body.append(splash);
+const splashStyle=document.createElement('style');document.head.append(splashStyle);let splashTimer;
+function closeSplash(){clearTimeout(splashTimer);splash.close();splashStyle.textContent='';if(!preview)sessionStorage.setItem('blaze-splash-seen','1');}
+splash.querySelector('button').onclick=closeSplash;splash.addEventListener('cancel',e=>{e.preventDefault();closeSplash();});
+function showSplash(force=false){
+ if(!force&&(preview||activeWindow||currentTheme.splash_enabled!=='1'||sessionStorage.getItem('blaze-splash-seen')))return;
+ const template=document.createElement('template');template.innerHTML=currentTheme.splash_html||'<h2>Welcome</h2><p>Connect with Blaze PisoWiFi.</p>';
+ const clean=(from,to)=>{for(const node of from.childNodes){if(node.nodeType===3){to.append(document.createTextNode(node.textContent));continue;}if(node.nodeType!==1||!['DIV','SECTION','ARTICLE','P','H1','H2','H3','SPAN','B','STRONG','EM','SMALL','BR','UL','OL','LI','HR'].includes(node.tagName))continue;const el=document.createElement(node.localName);el.className=node.className;clean(node,el);to.append(el);}};
+ const content=splash.querySelector('.splash-content');content.replaceChildren();clean(template.content,content);splashStyle.textContent=currentTheme.splash_css||'';if(!splash.open)splash.showModal();clearTimeout(splashTimer);const seconds=Number(currentTheme.splash_seconds);if(seconds>0&&seconds<=60)splashTimer=setTimeout(closeSplash,seconds*1000);
+}
+window.addEventListener('message',event=>{if(event.origin!==location.origin || event.source!==parent||!preview)return;if(event.data?.type==='blazeSplashPreview')showSplash(true);});
+
 function applyDesign(theme) {
+  currentTheme=theme;loopOpen=theme.sound_loop_open==='1';
   applyLayout(theme.custom_html||'');customStyle.textContent=theme.custom_css||'';eventSounds={open:theme.sound_open,credit:theme.sound_credit};
   for (const node of document.querySelectorAll('[data-theme]')) {
     if (typeof theme[node.dataset.theme] === 'string') node.textContent = theme[node.dataset.theme];
@@ -39,6 +53,7 @@ function applyDesign(theme) {
   byId('pause-controls').hidden = theme.show_pause === '0';
   byId('details').hidden = theme.show_details === '0';
   for (const node of document.querySelectorAll('[data-voucher]')) node.hidden = theme.show_voucher === '0';
+  showSplash();
 }
 async function call(action) {
   const response = await fetch('/cgi-bin/api',{method:'POST',body:action,cache:'no-store'});
@@ -69,12 +84,13 @@ async function refresh() {
     renderStatus(session,rate,slots);
     if (activeWindow && !opening) {
       const token=activeWindow;
-      const [left,pulses,cents,seconds]=(await call('collection-progress '+token)).split('|').map(Number);
+      const parts=(await call('collection-progress '+token)).split('|');
+      const [left,pulses,cents,seconds]=parts.slice(0,4).map(Number), ended=parts[4]==='closed'||(!parts[4]&&left<=0);
       if (token!==activeWindow) return;
       if(pulses>creditedPulses)playCue('credit');
       creditedPulses=pulses;
-      byId('message').textContent='₱'+(cents/100).toFixed(2)+' received · '+seconds+' seconds credited'+(left>0?' · Keep inserting coins · '+left+'s remaining':' · Collection ended');
-      if(left<=0){activeWindow='';byId('open').disabled=!byId('slot').value;}
+      byId('message').textContent='₱'+(cents/100).toFixed(2)+' received · '+seconds+' seconds credited'+(!ended?(left>0?' · Keep inserting · '+left+'s idle timeout':' · Waiting for final coin confirmation'):' · Collection ended');
+      if(ended){stopOpenSound();sessionStorage.removeItem('blaze-purchase');activeWindow='';byId('open').disabled=!byId('slot').value;}
 
     }
   } catch(e) { byId('state').textContent = e.message || 'Station unavailable'; }
@@ -84,7 +100,7 @@ async function openWindow() {
   if (preview) { byId('message').textContent = 'Preview · Please insert coin'; return; }
   opening = true;
   byId('open').disabled = true;
-  try { activeWindow=await call('collect '+byId('slot').value); creditedPulses=0;byId('message').textContent='Please insert coins, then tap Done';if(closing)await finishCollection(); }
+  try { activeWindow=await call('collect '+byId('slot').value);sessionStorage.setItem('blaze-purchase',activeWindow); creditedPulses=0;byId('message').textContent='Please insert coins, then tap Done';if(closing)await finishCollection(); }
   catch(e) { byId('message').textContent = e.message; }
   finally { opening=false; await refresh(); }
 }
@@ -93,18 +109,19 @@ byId('insert').onclick = () => {
   if (byId('slot').options.length===1 && !activeWindow) openWindow();
 };
 async function finishCollection(){
- closing=true;
+ stopOpenSound();closing=true;
  if(!activeWindow || preview)return;
  const token=activeWindow;
- try{await call('finish '+token);await refresh();}
+ try{await call('finish '+token);if(activeWindow===token){activeWindow='';sessionStorage.removeItem('blaze-purchase');}await refresh();}
  catch(e){byId('session-msg').textContent='Credit is saved. The slot will close on timeout. '+e.message;}
 }
-byId('coin-panel').querySelector('.close').onclick = () => byId('coin-panel').close();
-byId('done').onclick=()=>byId('coin-panel').close();
-byId('coin-panel').addEventListener('close',finishCollection);
-window.addEventListener('pagehide',()=>{
- if(activeWindow&&!preview)navigator.sendBeacon('/cgi-bin/api','finish '+activeWindow);
-});
+function closePurchase(){byId('coin-panel').close();finishCollection();}
+byId('coin-panel').querySelector('.close').onclick=closePurchase;
+byId('done').onclick=closePurchase;
+byId('coin-panel').addEventListener('cancel',event=>{event.preventDefault();closePurchase();});
+// Captive browsers may dismiss themselves as soon as internet becomes available.
+// Navigation preserves the purchase; the router's coin-inactivity deadline releases it.
+window.addEventListener('pagehide',stopOpenSound);
 byId('open').onclick = openWindow;
 if (byId('view-rates')) {
   byId('view-rates').onclick = () => byId('rates-panel').showModal();

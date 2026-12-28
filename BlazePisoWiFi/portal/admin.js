@@ -30,6 +30,7 @@ async function refresh(){
  const [edition,model,gateway,up,memory,free,...slots]=info.split('\n');
  el('edition').textContent='Blaze PisoWiFi · '+edition;el('model').textContent=el('device').textContent=model;el('gateway').textContent='http://'+gateway+'/';el('uptime').textContent=Math.floor(Number(up)/3600)+'h '+Math.floor(Number(up)%3600/60)+'m';el('memory').textContent=memory;el('disk').textContent=free;
  el('online').textContent=slots.filter(s=>s.endsWith('|online')).length;el('configured').textContent=slots.filter(Boolean).length+' configured';el('slotlist').textContent=slots.map(s=>s.split('|').join('   ·   ')).join('\n')||'No controllers';
+ window.dispatchEvent(new Event('blaze-refresh'));
 }
 async function act(action){try{
  let text=await command(action);

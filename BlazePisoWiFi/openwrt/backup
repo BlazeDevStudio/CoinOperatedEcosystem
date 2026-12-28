@@ -10,5 +10,7 @@ cp -a "$BP_DATA/keys" "$d/"
 mkdir "$d/drivers"
 for spec in "$BP_DATA"/drivers/*;do [ ! -f "$spec" ] || cp "$spec" "$d/drivers/";done
 [ ! -f "$BP_DATA/portal.json" ] || cp "$BP_DATA/portal.json" "$d/"
-tar czf "$d/settings.tgz" -C "$d" rate slots keys drivers $(test ! -e "$d/bandwidth" || echo bandwidth) $(test ! -f "$d/portal.json" || echo portal.json)
+db 'SELECT idle_seconds FROM coin_policy WHERE id=1' > "$d/coin-idle"
+[ ! -f "$BP_DATA/admin-appearance" ] || cp "$BP_DATA/admin-appearance" "$d/"
+tar czf "$d/settings.tgz" -C "$d" rate slots keys drivers coin-idle $(test ! -f "$d/admin-appearance" || echo admin-appearance) $(test ! -e "$d/bandwidth" || echo bandwidth) $(test ! -f "$d/portal.json" || echo portal.json)
 openssl base64 -in "$d/settings.tgz"

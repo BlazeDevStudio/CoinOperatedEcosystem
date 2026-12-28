@@ -71,7 +71,8 @@ bool admissionFault=false;
 uint32_t windowOpened=0;
 bool runCoinActiveLow=true, runRelayActiveHigh=true, runLedActiveHigh=true;
 uint32_t lastPoll=0, lastEdge=0, lastSend=0, configuredApSince=0;
-uint8_t pendingPulses=0;
+uint8_t pendingPulses=0, activityPulses=0;
+uint32_t lastActivitySend=0;
 bool pendingReady=false, fsReady=false;
 int runCoinPin=4, runLedPin=14, runRelayPin=5, maxWifiRetries=6, wifiFailures=0, remoteRevision=0;
 uint16_t runDebounceMs=40, runPulseGroupMs=400;
@@ -499,7 +500,7 @@ bool clearPending(bool committed){
     Serial.println("CRITICAL: sequence acknowledgment state failed; coin relay disabled.");
     return false;
   }
-  pendingPulses=0; pendingReady=false; pendingNonce=""; pendingTarget=""; lastSend=0;
+  pendingPulses=0; activityPulses=0; pendingReady=false; pendingNonce=""; pendingTarget=""; lastSend=0;
   return true;
 }
 
@@ -619,7 +620,7 @@ void setup(){
     failClosedCoinCapture("CRITICAL: coin interrupt pin or handler is invalid; admission disabled.");
   }
   remoteEnabled=!LittleFS.exists("/remote-disabled");
-  const String build="lab.10";File prior=LittleFS.open("/setup-build","r");String installed=prior?prior.readString():String("");prior.close();
+  const String build="lab.11";File prior=LittleFS.open("/setup-build","r");String installed=prior?prior.readString():String("");prior.close();
   if(fsReady&&installed!=build){File marker=LittleFS.open("/setup-required","w");marker.close();File version=LittleFS.open("/setup-build","w");version.print(build);version.close();}
   setupRequested=LittleFS.exists("/setup-required");
   setupPortal();WiFi.mode(WIFI_STA);
@@ -691,7 +692,7 @@ void loop(){
   if(cancelRequested){
    relayEnabled=false;coinEnabled=false;applyOutputs();
    if(!pendingPulses&&millis()-lastEdge>runPulseGroupMs){
-    if(!cancelTarget.length()){String current=exchange("POLL",freshNonce(),"-",0);if(current.length()==32)cancelTarget=current;else{cancelRequested=false;}}
+    if(!cancelTarget.length())cancelRequested=false;
     String result=cancelTarget.length()==32?exchange("CANCEL",freshNonce(),cancelTarget,0):String("");
     if(result=="closed"){cancelRequested=false;cancelTarget="";denyRemoteControl();}
    }
@@ -724,6 +725,12 @@ void loop(){
       insertMode=controllerEnabled=coinEnabled=relayEnabled=ledEnabled=true;
       applyOutputs();
     }
+  }
+  if(pendingPulses && !pendingReady && activityPulses!=pendingPulses && WiFi.status()==WL_CONNECTED && millis()-lastActivitySend>500){
+    uint8_t count=pendingPulses;lastActivitySend=millis();
+    String result=exchange("ACTIVITY",pendingNonce,pendingTarget,count);
+    if(result=="active")activityPulses=count;
+    processCapturedCoinPulses();
   }
   if(pendingPulses && !pendingReady && millis()-lastEdge>runPulseGroupMs){
     pendingReady=true;
