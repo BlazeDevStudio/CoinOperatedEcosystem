@@ -46,11 +46,21 @@ case "${1:-}" in
  history) full; r=$(db "SELECT datetime(stamp,'unixepoch'),slot,pulses,cents,seconds FROM receipt ORDER BY seq DESC LIMIT 200") || deny; reply "$r";;
  daily) full; r=$(db "SELECT date(stamp,'unixepoch'),count(*),sum(cents) FROM receipt GROUP BY 1 ORDER BY 1 DESC LIMIT 90") || deny; reply "$r";;
  voucher) full; uint "${2:-}" 2592000 || deny; code=$(random_hex); hex32 "$code" || deny; db "INSERT INTO voucher(code,seconds) VALUES('$code',$2)" || deny; reply "$code";;
+ remote-lamp)
+   slot_id "${2:-}" && [ -f "$BP_DATA/keys/$2" ] || deny
+   case "${3:-}" in 0|1);;*)deny;;esac
+   mkdir -p "$BP_DATA/remote";printf '%s\n' "$3" > "$BP_DATA/remote/$2.lamp";reply Saved;;
+ remote-pending) r=$(sh "$BP_HOME/remote-config" pending) || deny;reply "$r";;
+ remote-approve|remote-get|remote-save)
+   op=${1#remote-};shift
+   r=$(sh "$BP_HOME/remote-config" "$op" "$@" 2>&1) || deny "${r:-Invalid controller configuration}"
+   reply "$r";;
  slot-details)
    rows=$(db "SELECT s.id,s.mode,count(r.seq),coalesce(sum(r.cents),0) FROM slot s LEFT JOIN receipt r ON r.slot=s.id GROUP BY s.id ORDER BY s.id") || deny
    result=$(printf '%s\n' "$rows" | while IFS='|' read -r id mode n cents;do
     [ -n "$id" ] || continue
     state=offline;online "$id" && state=online
+    if [ -f "$BP_DATA/remote/$id" ] && grep -q "^E0 " "$BP_DATA/remote/$id";then state=disabled;fi
     printf '%s|%s|%s|%s|%s\n' "$id" "$mode" "$state" "$n" "$cents"
    done);reply "$result";;
  slot-devices) r=$(sh "$BP_HOME/probe.sh" slots) || deny;reply "$r";;

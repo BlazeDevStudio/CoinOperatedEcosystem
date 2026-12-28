@@ -12,9 +12,23 @@ mac_hex() { printf '%s' "$1" | openssl dgst -sha256 -mac HMAC -macopt "hexkey:$k
 request="BP1 $action $id $nonce $target $pulses"
 [ "$(mac_hex "$request")" = "$signature" ] || deny
 case "$action" in
+ LIGHT) [ "$target $pulses" = '- 0' ] || deny
+   result=$(cat "$BP_DATA/remote/$id.lamp" 2>/dev/null || echo 0);;
+ CONFIG) [ "$target $pulses" = '- 0' ] || deny
+   heartbeat "$id" || deny
+   result=$(cat "$BP_DATA/remote/$id" 2>/dev/null || echo '-');;
+ CANCEL) hex32 "$target" && [ "$pulses" = 0 ] || deny
+   db "BEGIN IMMEDIATE;
+    UPDATE slot SET target=NULL,until_at=0 WHERE id='$id' AND (target='$target' OR id IN
+     (SELECT c.slot FROM collection c JOIN collection_ticket t ON t.purchase=c.id WHERE t.target='$target' AND c.closed=0));
+    UPDATE collection SET closed=unixepoch() WHERE slot='$id' AND closed=0 AND id IN
+     (SELECT purchase FROM collection_ticket WHERE target='$target');
+    COMMIT;" || deny
+   result=closed;;
  POLL) [ "$target $pulses" = '- 0' ] || deny
    heartbeat "$id" || deny
    result=$(db "SELECT target FROM slot WHERE id='$id' AND mode='esp' AND until_at>unixepoch()+6") || deny
+   if [ -f "$BP_DATA/remote/$id" ] && grep -q '^E0 ' "$BP_DATA/remote/$id";then result=-;fi
    result=${result:--};;
  COIN) result=$(commit_event "$id" "$nonce" "$target" "$pulses" esp) || deny 'Event pending reconciliation';;
  *) deny;;

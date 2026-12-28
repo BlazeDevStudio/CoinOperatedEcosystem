@@ -1,0 +1,50 @@
+#!/bin/sh
+set -efu
+. /usr/lib/blazepiso/common
+op=$1;shift
+mkdir -p "$BP_DATA/remote"
+case "$op" in
+ pending)
+ set +f
+ for f in "$BP_DATA"/enrollment/*;do [ -f "$f" ] || continue;printf '%s|%s\n' "${f##*/}" "$(tail -n1 "$f")";done;exit;;
+ approve)
+ slot_id "${1:-}" || exit 1
+ id=$1;exec 9>"$BP_DATA/enrollment.lock";flock -x 9 || exit 1
+ [ ! -f "$BP_DATA/keys/$id" ] && [ -f "$BP_DATA/enrollment/$id" ] || exit 1
+ key=$(head -n1 "$BP_DATA/enrollment/$id")
+ valid "$key" '^[0-9a-f]{64}$' || exit 1
+ printf 'E0 B3 12 13 1 1 40 400 4 5 39 16 2 14 16 1 -1 0\n' > "$BP_DATA/remote/$id"
+ sh "$BP_HOME/configure-driver" "$id" esp >/dev/null
+ printf '%s\n' "$key" > "$BP_DATA/keys/$id.new";mv "$BP_DATA/keys/$id.new" "$BP_DATA/keys/$id"
+ rm "$BP_DATA/enrollment/$id";echo Approved;exit;;
+ get) slot_id "${1:-}" || exit 1;cat "$BP_DATA/remote/$1";exit;;
+ save)
+ id=$1;shift;exec 8>"$BP_DATA/slot-config.lock";flock -x 8 || exit 1
+ slot_id "$id" && [ "$#" = 17 ] || exit 1
+ [ "$(db "SELECT mode FROM slot WHERE id='$id'")" = esp ] || exit 1
+ [ -z "$(db "SELECT id FROM slot WHERE id='$id' AND until_at>unixepoch()")" ] || { echo 'Finish the current coin session first';exit 1; }
+ enabled=$1;shift
+ case "$enabled" in 0|1);;*)exit 1;;esac
+ for n in "$@";do valid "$n" '^(-1|[0-9]{1,4})$' || exit 1;done
+ coin=$1;enable=$2;edge=$3;level=$4;debounce=$5;group=$6;sda=$7;scl=$8;address=$9
+ shift 9
+ columns=$1;rows=$2;button=$3;lamp=$4;lampHigh=$5;indicator=$6;indicatorHigh=$7
+ case "$coin" in 4|5|12|13|14);;*)exit 1;;esac
+ case "$enable" in 4|5|12|13|14|16);;*)exit 1;;esac
+ used=" "
+ for pin in "$coin" "$enable" "$sda" "$scl" "$button" "$lamp" "$indicator";do
+  [ "$pin" != -1 ] || continue
+  case "$pin" in 4|5|12|13|14|16);;*)exit 1;;esac
+  case "$used" in *" $pin "*)exit 1;;esac;used="$used$pin "
+ done
+ [ "$sda" != 16 ] && [ "$scl" != 16 ] && [ "$button" != 16 ] || exit 1
+ for n in "$edge" "$level" "$lampHigh" "$indicatorHigh";do case "$n" in 0|1);;*)exit 1;;esac;done
+ [ "$debounce" -ge 1 ] && [ "$debounce" -le 250 ] && [ "$group" -gt "$debounce" ] && [ "$group" -le 2000 ] || exit 1
+ if [ "$sda" = -1 ];then [ "$scl" = -1 ] || exit 1;else
+  [ "$scl" != -1 ] && { { [ "$address" -ge 32 ] && [ "$address" -le 39 ]; } || { [ "$address" -ge 56 ] && [ "$address" -le 63 ]; }; } || exit 1
+ fi
+ case "$columns,$rows" in 16,2|20,4);;*)exit 1;;esac
+ printf 'E%s B3 %s %s %s %s %s %s %s %s %s %s %s %s %s %s %s %s\n' "$enabled" "$coin" "$enable" "$edge" "$level" "$debounce" "$group" "$sda" "$scl" "$address" "$columns" "$rows" "$button" "$lamp" "$lampHigh" "$indicator" "$indicatorHigh" > "$BP_DATA/remote/$id.new"
+ mv "$BP_DATA/remote/$id.new" "$BP_DATA/remote/$id";echo Saved;;
+ *)exit 1;;
+esac

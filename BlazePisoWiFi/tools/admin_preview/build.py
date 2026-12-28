@@ -26,11 +26,11 @@ def build(out):
      return h.replace('<script src="/customer.js"></script>',script(s))
     guest=child(False)
     bootstrap='const factoryTheme='+files['default-theme.json']+';\n'+(d/'state.js').read_text(encoding='utf-8-sig')+'\nfunction demoTheme(){return station.theme;}'
-    guest=guest.replace('<body>', '<body><aside style="text-align:center;padding:.6rem">Offline customer test Â· simulated coins</aside>'+script(bootstrap))
+    guest=guest.replace('<body>', '<body><aside style="text-align:center;padding:.6rem">Offline customer test Ã‚Â· simulated coins</aside>'+script(bootstrap))
     (out/'BlazePisoWiFi-Portal-Preview.html').write_text(guest,encoding='utf-8')
     h=files['admin/index.html'];s=files['admin/admin.js']
     s=s[:s.index('async function command(body)')]+'async function command(body){return mockAdmin(body);}\n'+s[s.index('async function refresh()'):]
-    s=s.replace("el('edition').textContent='Blaze PisoWiFi Ã‚Â· '+edition","el('edition').textContent='Full edition Ã‚Â· Offline mock'")
+    s=s.replace("el('edition').textContent='Blaze PisoWiFi Ãƒâ€šÃ‚Â· '+edition","el('edition').textContent='Full edition Ãƒâ€šÃ‚Â· Offline mock'")
     accounts=files['admin/accounts.js'];accounts=re.sub(r" if\(location.protocol !== 'https:'\) \{.*?\n \}","",accounts,flags=re.S)
     accounts=re.sub(r"  accountStatus.textContent = old === signedIn.*?\n  if\(old !== signedIn\)setTimeout\(loadAccounts,4500\);","  await loadAccounts();accountStatus.textContent='Saved for this tab. Signed in as '+actor;",accounts,flags=re.S)
     designer=files['admin/designer.js'];start=designer.index('      const defaults=');end=designer.index('saved=JSON.parse',start)
@@ -52,6 +52,6 @@ def build(out):
     h=h.replace('<h2>Revoke access</h2>','<h2>Revoke access</h2><p>Select a device in the table to fill its address.</p>')
     h=h.replace('<form id="account-form">','<p class="review-hint">Try account changes with the demo login <b>admin</b> and password <b>review123</b>. Use invented passwords here. Demo accounts last for this tab until reload.</p><form id="account-form" autocomplete="off">').replace('autocomplete="current-password"','autocomplete="off"')
     h=h.replace('</main>', '''<dialog id="notes-dialog"><h2>Review notes</h2><label><b id="note-page"></b><textarea id="note-input" placeholder="What is missing or should change on this screen?"></textarea></label><div class="review-actions"><button id="export-notes">Export all notes (.txt)</button><button id="close-notes">Done</button></div><output id="notes-status" aria-live="polite"></output></dialog></main>''')
-    scripts='const factoryTheme='+files['default-theme.json']+';\nconst guestHtml='+literal(child(False))+';\nconst designerHtml='+literal(child(True))+';\n'+(d/'state.js').read_text(encoding='utf-8-sig')+'\nfunction demoTheme(){return station.theme;}\n'+s+'\n'+files['admin/slots.js']+'\n'+accounts+'\n'+designer+'\n'+(d/'review.js').read_text(encoding='utf-8-sig')
+    scripts='const factoryTheme='+files['default-theme.json']+';\nconst guestHtml='+literal(child(False))+';\nconst designerHtml='+literal(child(True))+';\n'+(d/'state.js').read_text(encoding='utf-8-sig')+'\nfunction demoTheme(){return station.theme;}\n'+s+'\n'+files['admin/slots.js']+'\n'+files['admin/remote.js']+'\n'+accounts+'\n'+designer+'\n'+(d/'review.js').read_text(encoding='utf-8-sig')
     h=h[:h.index('<script src="/admin.js">')]+script(scripts)+'</body></html>'
     (out/'BlazePisoWiFi-Interactive-Admin.html').write_text(h,encoding='utf-8')

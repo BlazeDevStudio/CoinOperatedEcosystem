@@ -18,7 +18,7 @@ def package(edition, out, verifier=None, portal_template=None):
         files["payload/initial-admin.hash"] = verifier
     for name in ("common","schema.sql"):
         add("payload/"+name, "core/"+name)
-    for name in ("gate","service","driver","apply-schema","backup","restore","bandwidth","configure-driver","accounts","web-access","set-address","check-web"):
+    for name in ("gate","service","driver","apply-schema","remote-config","backup","restore","bandwidth","configure-driver","accounts","web-access","set-address","check-web"):
         add("payload/"+name,"openwrt/"+name)
     for name in ("uninstall.sh","probe.sh","install.sh"):
         add(name, "openwrt/"+name)
@@ -27,6 +27,8 @@ def package(edition, out, verifier=None, portal_template=None):
     for area,script,endpoint in (("customer","public-api","api"),("admin","admin-api","manage"),("controller","controller-api","event")):
         add("payload/"+area+"/cgi-bin/"+endpoint,"openwrt/"+script)
     full = edition=="Full"
+    add("payload/controller/cgi-bin/enroll","openwrt/enroll")
+    add("payload/admin/remote.js","portal/remote.js")
     add("payload/save-theme","openwrt/save-theme")
     add("payload/local-admin","openwrt/local-admin")
     add("payload/uplink-cgi/access","openwrt/uplink-api")

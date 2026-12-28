@@ -1,4 +1,5 @@
 #include <ESP8266WiFi.h>
+#include <DNSServer.h>
 #include <ESP8266WebServer.h>
 #include <ESP8266HTTPClient.h>
 #include <EEPROM.h>
@@ -50,6 +51,10 @@ struct Config {
 
 Config cfg;
 ESP8266WebServer web(80);
+DNSServer setupDns;
+bool cancelRequested=false, setupRequested=false;
+bool remoteEnabled=false;
+String remoteConfig,cancelTarget;
 const uint32_t MAGIC_V1=0x42505731;
 const uint32_t MAGIC=0x42505732;
 
@@ -319,8 +324,8 @@ String exchange(const String& action,const String& nonce,const String& target,ui
   String response=code==200 ? http.getString() : "";
   http.end();
   response.trim();
-  int split=response.indexOf(' ');
-  if(split<1 || split>32 || response.length()!=unsigned(split+65))return "";
+  int split=response.lastIndexOf(' ');
+  if(split<1 || split>512 || response.length()!=unsigned(split+65))return "";
   String result=response.substring(0,split);
   String receipt="BP1R "+fields+" "+result;
   if(!blaze_peer::macHex(key,receipt.c_str(),receipt.length(),tag) ||
@@ -377,121 +382,73 @@ void failClosedCoinCaptureStorage(const char *reason) {
 }
 
 void startSetupAp(){
-  if(!setupApName.length()) setupApName="BlazePwifi-Vendo-"+String(ESP.getChipId(),HEX);
-  WiFi.mode(WIFI_AP_STA); WiFi.softAP(setupApName.c_str(),cfg.apPass); setupApOn=true; configuredApSince=millis();
-  Serial.println(); Serial.println("BlazePwifi setup AP: "+setupApName); /* The setup password is available only by physical USB request. */
+ if(setupApOn){Serial.println("BlazePwifi setup AP: "+setupApName);return;}
+ setupApName="BlazePwifi-Vendo-"+String(ESP.getChipId(),HEX);
+ WiFi.mode(WIFI_AP_STA);WiFi.softAP(setupApName.c_str());
+ setupDns.start(53,"*",WiFi.softAPIP());setupApOn=true;configuredApSince=millis();
+ Serial.println("BlazePwifi setup AP: "+setupApName);
 }
-
-bool verifyWifi(const String&ssid,const String&pass){
-  if(!ssid.length())return false;
-  WiFi.disconnect(); delay(150); WiFi.begin(ssid.c_str(),pass.c_str());
-  uint32_t t=millis(); while(WiFi.status()!=WL_CONNECTED && millis()-t<12000){delay(250);yield();}
-  return WiFi.status()==WL_CONNECTED;
+void stopSetupAp(){
+ setupDns.stop();WiFi.softAPdisconnect(true);WiFi.mode(WIFI_STA);setupApOn=false;
 }
-
+String escapeHtml(String value){
+ value.replace("&","&amp;");value.replace("<","&lt;");value.replace(">","&gt;");value.replace("\"","&quot;");return value;
+}
 void setupPortal(){
-  startSetupAp();
-
-  web.on("/binding-status",[](){
-    if(!setupApOn || web.client().localIP()!=WiFi.softAPIP() || !web.authenticate("admin",cfg.apPass)){web.requestAuthentication();return;}
-    web.send(200,"text/plain",String("Wi-Fi connected: ")+(WiFi.status()==WL_CONNECTED?"yes":"no")+"\nServer authenticated: "+(pairedLink?"yes":"no")+"\nController ID: "+cfg.id+"\nStation address: "+WiFi.localIP().toString());
-  });
-  web.on("/bind",HTTP_POST,[](){
-    if(!setupApOn || web.client().localIP()!=WiFi.softAPIP() || web.hostHeader()!=WiFi.softAPIP().toString() || !web.authenticate("admin",cfg.apPass)){web.requestAuthentication();return;}
-    if(pendingPulses || insertMode || admissionFault){web.send(409,"text/plain","Finish the active coin session or resolve pending credit first.");return;}
-    IPAddress address;
-    String ssid=web.arg("s"),pass=web.arg("p"),id=web.arg("id"),key=web.arg("k");
-    if(!ssid.length()||ssid.length()>32||pass.length()>64||!address.fromString(web.arg("server"))||id.length()<1||id.length()>32||key.length()!=64){web.send(400,"text/plain","Check Wi-Fi name, server IPv4, controller ID and 64-digit pairing key.");return;}
-    for(char ch:key)if(!isxdigit(ch)){web.send(400);return;}
-    for(char ch:id)if(!isalnum(ch)&&ch!='_'&&ch!='-'){web.send(400);return;}
-    Config previous=cfg;
-    if(!verifyWifi(ssid,pass)){if(strlen(previous.ssid))WiFi.begin(previous.ssid,previous.pass);web.send(400,"text/plain","Wi-Fi connection failed. Check the 2.4 GHz network and password.");return;}
-    strlcpy(cfg.server,address.toString().c_str(),sizeof(cfg.server));
-    strlcpy(cfg.key,key.c_str(),sizeof(cfg.key));strlcpy(cfg.id,id.c_str(),sizeof(cfg.id));
-    if(exchange("POLL",freshNonce(),"-",0).length()==0){
-      cfg=previous;if(strlen(cfg.ssid))WiFi.begin(cfg.ssid,cfg.pass);
-      web.send(400,"text/plain","Wi-Fi connected, but the router did not authenticate this ID and key. Check the server address and pair the slot in admin.");return;
-    }
-    strlcpy(cfg.ssid,ssid.c_str(),sizeof(cfg.ssid));strlcpy(cfg.pass,pass.c_str(),sizeof(cfg.pass));
-    saveCfg();pairedLink=true;web.send(200,"text/plain","Wi-Fi connected and server binding verified. Board wiring can be configured separately.");
-  });
-  web.on("/",[](){
-    if(!setupApOn || web.client().localIP()!=WiFi.softAPIP() || web.hostHeader()!=WiFi.softAPIP().toString()){web.send(403);return;}
-    if(!web.authenticate("admin",cfg.apPass)){web.requestAuthentication();return;}
-    String h="<style>body{font:16px system-ui;background:#f3f7f6;color:#193d36;max-width:660px;margin:24px auto;padding:20px}input,select,button{font:inherit;padding:9px;margin:5px;max-width:90%}fieldset{border:1px solid #bacfc7;border-radius:10px;margin-bottom:20px}button{background:#18634f;color:white;border:0;border-radius:5px}</style><meta name=viewport content='width=device-width'><h2>BlazePwifi Vendo</h2>"
-      "<p>Setup AP is WPA2 protected. Save changes to reboot.</p>"
-      "<fieldset><legend>1. Connect and bind sub-vendo</legend><p>Use the routerâ€™s 2.4 GHz network. Create the matching slot in Blaze admin first.</p>"
-      "<form method=POST action=/bind>Wi-Fi name <input name=s required maxlength=32><br>Wi-Fi password <input name=p type=password maxlength=64><br>"
-      "Server IPv4 <input name=server required><br>Controller ID <input name=id required maxlength=32><br>Pairing key <input name=k type=password required minlength=64 maxlength=64><br><button>Connect and verify binding</button></form>"
-      "<a href=/binding-status>Check connection and binding</a></fieldset><details><summary>2. Board wiring and optional peripherals</summary>"
-      "<form method=POST action=/save>SSID <input name=s autocomplete=off><br>"
-      "Password <input name=p type=password><br>Server <input name=server value='"+String(cfg.server)+"'><br>"
-      "Vendo key <input name=k type=password><br>ID <input name=id value='"+String(cfg.id)+"'><br>"
-      "Coin In GPIO <input name=coin inputmode=numeric required><br>"
-      "Enable / cutoff GPIO <input name=relay inputmode=numeric required><br>Coin In edge <select name=edge required><option value=''>Select measured edge</option><option>falling</option><option>rising</option></select><br>Debounce ms <input name=deb value=40><br>Group ms <input name=group value=400><br><br>Measured acceptor enabled level <select name=drive required><option value=''>Choose measured level</option><option value='1'>High enables</option><option value='0'>Low enables</option></select>"
-      "<details><summary>Universal Wireless Board v03 peripherals</summary><p>Recorded mapping: D6=GPIO12 coin, D7=GPIO13 enable. Confirm on your board. Enter GPIO numbers. Leave unused peripherals blank.</p>"
-      "LCD <select name=lcd><option value='off'>Disabled</option><option>16x2</option><option>20x4</option></select> PCF8574 address (decimal) <input name=addr value=39> SDA GPIO <input name=sda> SCL GPIO <input name=scl>"
-      "<br>Display page button GPIO (active low to ground) <input name=button> Night lamp control GPIO <input name=lamp> Lamp active level <select name=lampHigh><option value=''>Select</option><option>0</option><option>1</option></select>"
-      "<br>Insert indicator GPIO <input name=indicator> Indicator active level <select name=indicatorHigh><option value=''>Select</option><option>0</option><option>1</option></select></details>"
-      "<label><input type=checkbox name=confirmed required> I verified logic levels, separate load power, pin routing and disabled state at reset.</label><label><input type=checkbox name=init>Initialize a blank controller filesystem</label><br><button>Save & reboot</button></form>"
-      "</details><p>STA: "+WiFi.localIP().toString()+"</p>";
-    if(peripheralsOn && board.lamp>=0)h+="<form method=POST action=/lamp><button name=on value=1>Lamp on</button><button name=on value=0>Lamp off</button></form>";
-    web.send(200,"text/html",h);
-  });
-
-  web.on("/lamp",HTTP_POST,[](){
-    if(!setupApOn||web.client().localIP()!=WiFi.softAPIP()||web.hostHeader()!=WiFi.softAPIP().toString()||!web.authenticate("admin",cfg.apPass)){web.requestAuthentication();return;}
-    if(!peripheralsOn||board.lamp<0){web.send(409);return;}
-    nightOn=web.arg("on")=="1";web.send(200,"text/plain",nightOn?"Lamp on":"Lamp off");
-  });
-  web.on("/save",HTTP_POST,[](){
-    if(!setupApOn || web.client().localIP()!=WiFi.softAPIP() || web.hostHeader()!=WiFi.softAPIP().toString() ||
-       !web.authenticate("admin",cfg.apPass)){web.requestAuthentication();return;}
-    if(pendingPulses || (fsReady && LittleFS.exists("/pending.new")) || admissionFault){web.send(409,"text/plain","Resolve pending evidence first");return;}
-    IPAddress address;
-    if(!address.fromString(web.arg("server")) || web.arg("id").length()<1 || web.arg("id").length()>32 ||
-       web.arg("k").length()!=64){web.send(400,"text/plain","Enter the router IPv4, slot ID and 64-digit pairing key");return;}
-    for(char ch: web.arg("k"))if(!isxdigit(ch)){web.send(400);return;}
-    for(char ch: web.arg("id"))if(!isalnum(ch)&&ch!='_'&&ch!='-'){web.send(400);return;}
-    int debounce=0, group=0;
-    if(!parseGpioNumber(web.arg("deb").c_str(),250,debounce) || debounce<1 ||
-       !parseGpioNumber(web.arg("group").c_str(),2000,group) || group<=debounce){web.send(400);return;}
-
-    String newSsid=web.arg("s"),newPass=web.arg("p").length()?web.arg("p"):String(cfg.pass);
-    int coinPin=0,relayPin=0;
-    if(!parseGpioNumber(web.arg("coin").c_str(),16,coinPin) ||
-       !parseGpioNumber(web.arg("relay").c_str(),16,relayPin) ||
-       (!validRuntimePins(coinPin,relayPin) || (web.arg("edge")!="falling" && web.arg("edge")!="rising"))){
-      web.send(400,"text/plain","GPIO values must be whole decimal pins with a safe ESP8266 Coin In / Enable mapping. Settings were NOT saved.");
-      return;
-    }
-    BoardSetup next={coinPin,relayPin,web.arg("edge")=="falling",web.arg("drive")=="1",debounce,group,-1,-1,0,16,2,-1,-1,0,-1,0};
-    bool ok=web.hasArg("confirmed")&&(web.arg("drive")=="0"||web.arg("drive")=="1");
-    if(web.arg("lcd")!="off"){
-      next.columns=web.arg("lcd")=="20x4"?20:16;next.rows=next.columns==20?4:2;
-      ok=ok&&(web.arg("lcd")=="16x2"||web.arg("lcd")=="20x4")&&parseGpioNumber(web.arg("addr").c_str(),63,next.address)&&
-         parseGpioNumber(web.arg("sda").c_str(),16,next.sda)&&parseGpioNumber(web.arg("scl").c_str(),16,next.scl);
-    }
-    auto optionalPin=[&](const char* field,int &value){return !web.arg(field).length()||parseGpioNumber(web.arg(field).c_str(),16,value);};
-    ok=ok&&optionalPin("button",next.button)&&optionalPin("lamp",next.lamp)&&optionalPin("indicator",next.indicator);
-    if(next.lamp>=0)ok=ok&&parseGpioNumber(web.arg("lampHigh").c_str(),1,next.lampHigh);
-    if(next.indicator>=0)ok=ok&&parseGpioNumber(web.arg("indicatorHigh").c_str(),1,next.indicatorHigh);
-    if(!ok||!next.valid()){web.send(400,"text/plain","Check GPIO conflicts, LCD backpack address and measured active levels.");return;}
-    if(!verifyWifi(newSsid,newPass)){
-      web.send(400,"text/plain","Wi-Fi verification failed. Settings were NOT saved. Setup mode remains active.");
-      if(strlen(cfg.ssid))WiFi.begin(cfg.ssid,cfg.pass); startSetupAp(); return;
-    }
-    strlcpy(cfg.ssid,newSsid.c_str(),sizeof(cfg.ssid));strlcpy(cfg.pass,newPass.c_str(),sizeof(cfg.pass));
-    strlcpy(cfg.server,web.arg("server").c_str(),sizeof(cfg.server));if(web.arg("k").length())strlcpy(cfg.key,web.arg("k").c_str(),sizeof(cfg.key));strlcpy(cfg.id,web.arg("id").c_str(),sizeof(cfg.id));
-    cfg.coinActiveLow=web.arg("edge")=="falling";cfg.coinPin=(uint8_t)coinPin;cfg.insertLedPin=255;cfg.relayPin=(uint8_t)relayPin;
-    if(!fsReady){
-      if(!web.hasArg("init") || !LittleFS.format() || !LittleFS.begin()){web.send(409,"text/plain","Initialize blank storage explicitly");return;}
-    }
-    if(!next.save()){web.send(500,"text/plain","Board settings could not be saved.");return;}
-    saveCfg();web.send(200,"text/plain","Wi-Fi verified and settings saved. Rebooting...");delay(700);ESP.restart();
-  });
-  web.begin();
-  configuredApSince=millis();
+ web.on("/",[](){
+  if(!setupApOn||web.client().localIP()!=WiFi.softAPIP()){web.send(403);return;}
+  String page="<meta name=viewport content='width=device-width,initial-scale=1'><style>body{font:16px system-ui;max-width:560px;margin:30px auto;padding:20px;background:#f3f7f6;color:#143d31}label,input,button{display:block;margin:12px 0}input,button,select{font:inherit;padding:10px;max-width:95%}button{background:#17634f;color:white;border:0;border-radius:6px}</style><h1>Set up your sub-vendo</h1><p>Choose a 2.4 GHz network. After saving, the controller restarts and appears in the router admin for approval.</p><form method=POST action=/setup>";
+  page+="<label>Wi-Fi network<input name=ssid list=networks required maxlength=32></label><datalist id=networks>";
+  int count=WiFi.scanNetworks();
+  for(int i=0;i<count;i++)page+="<option value=\""+escapeHtml(WiFi.SSID(i))+"\">";
+  page+="</datalist><label>Wi-Fi password<input type=password name=password maxlength=64></label><label>Server IPv4 (leave blank to use the Wi-Fi gateway)<input name=server></label><label><input type=checkbox name=init>Initialize empty controller storage if this board has never been configured</label><button>Save and restart</button></form>";
+  web.send(200,"text/html",page);
+ });
+ web.on("/setup",HTTP_POST,[](){
+  if(!setupApOn||web.client().localIP()!=WiFi.softAPIP()){web.send(403);return;}
+  if(pendingPulses||insertMode){web.send(409,"text/plain","Finish pending credit before reconfiguration.");return;}
+  String ssid=web.arg("ssid"),password=web.arg("password"),server=web.arg("server");IPAddress ip;
+  if(!ssid.length()||ssid.length()>32||password.length()>64||(server.length()&&!ip.fromString(server))){web.send(400,"text/plain","Check the network and server address.");return;}
+  if(!fsReady){if(!web.hasArg("init")||LittleFS.begin()||!LittleFS.format()){web.send(409,"text/plain","Storage requires attention. Existing pending records must be recovered before setup.");return;}initPendingStore();}
+  strlcpy(cfg.ssid,ssid.c_str(),sizeof(cfg.ssid));strlcpy(cfg.pass,password.c_str(),sizeof(cfg.pass));
+  strlcpy(cfg.server,server.c_str(),sizeof(cfg.server));
+  if(!strlen(cfg.key)){String key=freshNonce()+freshNonce()+freshNonce()+freshNonce();strlcpy(cfg.key,key.c_str(),sizeof(cfg.key));}
+  String id="vendo-"+String(ESP.getChipId(),HEX);strlcpy(cfg.id,id.c_str(),sizeof(cfg.id));
+  File disabled=LittleFS.open("/remote-disabled","w");disabled.close();
+  EEPROM.put(0,cfg);if(!EEPROM.commit()){web.send(500,"text/plain","Settings could not be saved.");return;}
+  web.send(200,"text/html","<meta name=viewport content='width=device-width'><h2>Settings saved</h2><p>Restarting. Rejoin your normal network and open the PisoWiFi administrator page to approve and configure this controller.</p>");delay(1500);ESP.restart();
+ });
+ web.onNotFound([](){
+  if(!setupApOn||web.client().localIP()!=WiFi.softAPIP()){web.send(404);return;}
+  web.sendHeader("Location","http://192.168.4.1/");web.send(302,"text/plain","");
+ });
+ web.begin();
+}
+void syncRouter(){
+ if(WiFi.status()!=WL_CONNECTED||!strlen(cfg.key)||pendingPulses||insertMode)return;
+ if(!strlen(cfg.server)){strlcpy(cfg.server,WiFi.gatewayIP().toString().c_str(),sizeof(cfg.server));saveCfg();}
+ if(remoteEnabled)nightOn=exchange("LIGHT",freshNonce(),"-",0)=="1";
+ String configuration=exchange("CONFIG",freshNonce(),"-",0);
+ pairedLink=configuration.length()!=0;
+ if(configuration.length()==0){
+  WiFiClient client;HTTPClient http;
+  if(http.begin(client,"http://"+String(cfg.server)+":4455/cgi-bin/enroll")){
+   http.setTimeout(1500);http.POST(String(cfg.id)+" "+cfg.key);http.end();
+  }return;
+ }
+ if(configuration=="-"||configuration==remoteConfig)return;
+ int enabled=0;BoardSetup next;char extra;
+ if(sscanf(configuration.c_str(),"E%d B3 %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %c",
+  &enabled,&next.coin,&next.enable,&next.edgeLow,&next.enableHigh,&next.debounce,&next.group,&next.sda,&next.scl,&next.address,&next.columns,&next.rows,&next.button,&next.lamp,&next.lampHigh,&next.indicator,&next.indicatorHigh,&extra)!=17||!next.valid()||(enabled!=0&&enabled!=1))return;
+ remoteConfig=configuration;
+ if(!enabled){denyRemoteControl();nightOn=false;remoteEnabled=false;File flag=LittleFS.open("/remote-disabled","w");flag.close();return;}
+ if(!next.save())return;
+ cfg.coinPin=next.coin;cfg.relayPin=next.enable;cfg.coinActiveLow=next.edgeLow;saveCfg();
+ LittleFS.remove("/remote-disabled");
+ if(!remoteEnabled||!peripheralsOn){delay(100);ESP.restart();}
+ // Apply changed pin assignments after a clean restart.
+ BoardSetup prior=board;
+ if(memcmp(&prior,&next,sizeof(next))!=0){delay(100);ESP.restart();}
 }
 
 void connectSta(){
@@ -622,18 +579,20 @@ void setup(){
     cfg.coinPin=4;cfg.insertLedPin=14;cfg.relayPin=5;cfg.coinActiveLow=1;
   }
   runCoinPin=cfg.coinPin;runLedPin=cfg.insertLedPin;runRelayPin=cfg.relayPin;runCoinActiveLow=cfg.coinActiveLow;
-  benchOnly=!fsReady||!board.load()||board.coin!=cfg.coinPin||board.enable!=cfg.relayPin||board.edgeLow!=cfg.coinActiveLow;
-  if(!benchOnly && runtimePinConfigValid && cfg.key[0]){
+  benchOnly=LittleFS.exists("/remote-disabled")||!fsReady||!board.load()||board.coin!=cfg.coinPin||board.enable!=cfg.relayPin||board.edgeLow!=cfg.coinActiveLow;
+  if(!LittleFS.exists("/remote-disabled") && !benchOnly && runtimePinConfigValid && cfg.key[0]){
     runDebounceMs=board.debounce;runPulseGroupMs=board.group;runRelayActiveHigh=board.enableHigh;
     configureRuntimePins(runCoinPin,runRelayPin);beginPeripherals();
   }
   denyRemoteControl();
   if(!runtimePinConfigValid){
     failClosedCoinCapture("CRITICAL: stored GPIO configuration invalid; coin interrupt not attached; admission disabled.");
-  } else if (!benchOnly && cfg.key[0] && !coinPulseCapture.begin(runCoinPin, runCoinActiveLow ? FALLING : RISING, coinPulseIsr)) {
+  } else if (!LittleFS.exists("/remote-disabled") && !benchOnly && cfg.key[0] && !coinPulseCapture.begin(runCoinPin, runCoinActiveLow ? FALLING : RISING, coinPulseIsr)) {
     failClosedCoinCapture("CRITICAL: coin interrupt pin or handler is invalid; admission disabled.");
   }
-  setupPortal();connectSta();
+  remoteEnabled=!LittleFS.exists("/remote-disabled");
+  setupPortal();WiFi.mode(WIFI_STA);connectSta();
+  if(!strlen(cfg.ssid)||WiFi.status()!=WL_CONNECTED)startSetupAp();
 }
 
 // Physical USB console. Pairing keeps outputs disabled until the operator
@@ -643,10 +602,10 @@ void serviceConsole(){
   if(!Serial.available())return;
   char c=Serial.read();
   if(c!='\n'){if(c!='\r' && line.length()<260)line+=c;return;}
-  if(line=="SETUP"){startSetupAp();Serial.println(String("Setup password: ")+cfg.apPass);}
+  if(line=="SETUP"){setupRequested=true;startSetupAp();Serial.println("Open setup AP; browse http://192.168.4.1");}
   else if(line=="STATUS"){
-    Serial.printf("STATUS wifi=%d auth=%d window=%d pending=%u ack=%d bench=%d fs=%d\n",
-      WiFi.status()==WL_CONNECTED,pairedLink,insertMode,pendingPulses,verifiedAck,benchOnly,fsReady);
+    Serial.printf("STATUS wifi=%d auth=%d window=%d pending=%u ack=%d bench=%d fs=%d ap=%d enabled=%d\n",
+      WiFi.status()==WL_CONNECTED,pairedLink,insertMode,pendingPulses,verifiedAck,benchOnly,fsReady,setupApOn,remoteEnabled);
   }else if(benchOnly && (line=="OPEN" || line=="SESSION" || line=="PAUSE" || line=="RESUME")){
     WiFiClient client;HTTPClient h;
     const String action=line=="OPEN"?String("open ")+cfg.id:line=="SESSION"?"status":line=="PAUSE"?"pause":"resume";
@@ -693,6 +652,18 @@ void serviceConsole(){
 }
 
 void loop(){
+  if(setupApOn)setupDns.processNextRequest();
+  if(setupApOn&&!setupRequested&&WiFi.status()==WL_CONNECTED&&strlen(cfg.ssid)&&millis()-configuredApSince>15000)stopSetupAp();
+  static uint32_t lastSync=0;
+  if(millis()-lastSync>5000){lastSync=millis();syncRouter();}
+  if(cancelRequested){
+   relayEnabled=false;coinEnabled=false;applyOutputs();
+   if(!pendingPulses&&millis()-lastEdge>runPulseGroupMs){
+    if(!cancelTarget.length()){String current=exchange("POLL",freshNonce(),"-",0);if(current.length()==32)cancelTarget=current;else{cancelRequested=false;}}
+    String result=cancelTarget.length()==32?exchange("CANCEL",freshNonce(),cancelTarget,0):String("");
+    if(result=="closed"){cancelRequested=false;cancelTarget="";denyRemoteControl();}
+   }
+  }
   updatePeripherals();
   serviceConsole();
   processCapturedCoinPulses();
@@ -701,13 +672,13 @@ void loop(){
 
   if(WiFi.status()!=WL_CONNECTED && strlen(cfg.ssid) && millis()-lastPoll>8000){
     WiFi.disconnect();WiFi.begin(cfg.ssid,cfg.pass);wifiFailures++;lastPoll=millis();
-    if(wifiFailures>=maxWifiRetries)startSetupAp();
+    if(wifiFailures>=maxWifiRetries&&!setupApOn)startSetupAp();
   }
 
   if(insertMode && (WiFi.status()!=WL_CONNECTED || millis()-windowOpened>3000) && !pendingPulses){
     denyRemoteControl();
   }
-  if(!admissionFault && fsReady && runtimePinConfigValid && !insertMode && !pendingPulses &&
+  if(remoteEnabled && !cancelRequested && !admissionFault && fsReady && runtimePinConfigValid && !insertMode && !pendingPulses &&
      WiFi.status()==WL_CONNECTED && millis()-lastPoll>1000){
     uint32_t started=millis();
     String target=exchange("POLL",freshNonce(),"-",0);
@@ -735,9 +706,7 @@ void loop(){
     for(char ch:sequence)if(!isDigit(ch))committed=false;
     if(committed && clearPending(true)){verifiedAck=true;denyRemoteControl();}
   }
-  if(setupApOn && strlen(cfg.ssid) && WiFi.status()==WL_CONNECTED && millis()-configuredApSince>600000UL){
-    WiFi.softAPdisconnect(true);setupApOn=false;
-  }
+
 
   delay(2);
 }

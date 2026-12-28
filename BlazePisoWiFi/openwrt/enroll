@@ -1,0 +1,17 @@
+#!/bin/sh
+set -efu
+. /usr/lib/blazepiso/common
+read_post 128 || deny
+set -- $body
+[ "$#" = 2 ] && slot_id "$1" && valid "$2" '^[0-9a-f]{64}$' && ip_ok "$REMOTE_ADDR" || deny
+[ ! -e "$BP_DATA/keys/$1" ] || deny 'Already registered'
+mkdir -p "$BP_DATA/enrollment"
+exec 8>"$BP_DATA/enrollment.lock";flock -x 8 || deny
+file="$BP_DATA/enrollment/$1"
+if [ -f "$file" ];then
+ [ "$(head -n1 "$file")" = "$2" ] || deny
+else
+ [ "$(find "$BP_DATA/enrollment" -type f | wc -l)" -lt 32 ] || deny
+ printf '%s\n%s\n' "$2" "$REMOTE_ADDR" > "$file"
+fi
+reply 'Awaiting administrator approval'

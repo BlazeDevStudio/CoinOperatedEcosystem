@@ -61,7 +61,7 @@ void updatePeripherals(){
  uint32_t now=millis();
  if(board.button>=0){
   bool low=digitalRead(board.button)==LOW;
-  if(low&&!pressed&&now-lastButton>180){detailsOn=!detailsOn;lastButton=now;}pressed=low;
+  if(low&&!pressed&&now-lastButton>180){cancelTarget=activeTarget.length()?activeTarget:pendingTarget;cancelRequested=true;lastButton=now;}pressed=low;
  }
  if(board.indicator>=0)writeLogical(board.indicator,insertMode&&!admissionFault,board.indicatorHigh);
  if(board.lamp>=0)writeLogical(board.lamp,nightOn,board.lampHigh);

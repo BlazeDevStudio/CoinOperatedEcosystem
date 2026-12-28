@@ -68,6 +68,7 @@ heartbeat() {
  mkdir -p "$dir" && date +%s > "$dir/$1.$$" && mv "$dir/$1.$$" "$dir/$1"
 }
 online() {
+ [ ! -f "$BP_DATA/remote/$1" ] || ! grep -q '^E0 ' "$BP_DATA/remote/$1" || return 1
  [ "$1" = slot1 ] || [ "$(cat "$BP_HOME/edition")" = Full ] || return 1
  slot_id "$1" && [ -f "/tmp/blazepiso-health/$1" ] || return 1
  last=$(cat "/tmp/blazepiso-health/$1") || return 1

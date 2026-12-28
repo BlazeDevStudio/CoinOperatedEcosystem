@@ -1,4 +1,4 @@
-# Blaze PisoWiFi 0.7.0-lab.8
+# Blaze PisoWiFi 0.7.0-lab.9
 
 ## Install
 
@@ -76,4 +76,5 @@ For the owner-supplied guest layout, pass `--portal-template "PORTAL DESIGN (2).
 
 Coin purchases stay open for successive pulse batches. Each acknowledged batch is credited immediately and refreshes the 60-second idle window. Done and popup closure stop new collection. Page departure sends a best-effort close request. Already journaled batches can settle after closure and retries retain their original receipt. An eight-second slot handover interval allows controller cutoff and final pulse delivery. Router and ESP updates require laboratory verification with the actual acceptor.
 
-Wireless sub-vendo setup starts with ESP8266 setup in the Windows installer. Read the setup AP login over USB, join that Wi-Fi network, and open 192.168.4.1. Connect and bind sub-vendo validates the 2.4 GHz Wi-Fi connection and authenticated router response before saving. Obtain the controller ID, guest server address and pairing key from Coin slots → Configure binding. The sub-vendo table shows online status, receipt count and coin revenue. Hardware pin and LCD settings are configured separately.
+
+Sub-vendo first setup uses an open Wi-Fi AP and captive page at 192.168.4.1. Saving the router Wi-Fi and optional server IP restarts the controller. The server defaults to the Wi-Fi gateway. The AP stays off when configured Wi-Fi connects and returns for connection recovery or an explicit USB SETUP request. Approve the waiting controller under Coin slots, review its configurable pins, then enable vending. Defaults are D0/GPIO16 night light, D7/GPIO13 enable, D6/GPIO12 coin input, D5/GPIO14 active-low cancel, D2/GPIO4 SDA and D1/GPIO5 SCL. LCD size, address, polarity and pulse timing are editable. Outputs stay disabled until approved and enabled. The cancel button stops the current purchase while previously received credit remains committed.

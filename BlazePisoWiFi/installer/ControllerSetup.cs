@@ -22,12 +22,12 @@ namespace Blaze {
    var panel = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(16), ColumnCount = 1, RowCount = 6 };
    Controls.Add(panel);
    panel.Controls.Add(new Label { Text = "Wireless coin-slot controller", AutoSize = true, Font = new Font(Font,FontStyle.Bold) });
-   panel.Controls.Add(new Label { Text = "NodeMCU ESP8266  Ã‚Â·  4 MB flash  Ã‚Â·  USB", AutoSize = true, Margin = new Padding(3,4,3,12) });
+   panel.Controls.Add(new Label { Text = "NodeMCU ESP8266  Ãƒâ€šÃ‚Â·  4 MB flash  Ãƒâ€šÃ‚Â·  USB", AutoSize = true, Margin = new Padding(3,4,3,12) });
    var portRow = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true };
    panel.Controls.Add(portRow);portRow.Controls.Add(new Label { Text = "Serial port", AutoSize = true });portRow.Controls.Add(ports);
    var refresh = new Button { Text = "Refresh USB", AutoSize = true };portRow.Controls.Add(refresh);refresh.Click += (s,e) => RefreshPorts();
    panel.Controls.Add(controls);
-   Add("Flash firmware", Flash); Add("Read setup login (USB)", SetupLogin); Add("Open controller setup", ct => {System.Diagnostics.Process.Start("http://192.168.4.1/");return Task.FromResult(0);}); Add("Save firmware (.bin)", ct => Export(Firmware,ct));
+   Add("Flash firmware", Flash); Add("Start setup AP (USB)", SetupLogin); Add("Open controller setup", ct => {System.Diagnostics.Process.Start("http://192.168.4.1/");return Task.FromResult(0);}); Add("Save firmware (.bin)", ct => Export(Firmware,ct));
    Add("Export Arduino source (.zip)", ct => Export(Source,ct));
    panel.Controls.Add(log);panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
    panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -58,7 +58,7 @@ namespace Blaze {
   async Task Flash(CancellationToken ct){
    string port=ports.Text;
    await Window.FlashBoard(port,null,ct,Append,()=>MessageBox.Show(this,"Replace the detected 4 MB ESP8266 firmware on "+port+"?","Confirm firmware replacement",MessageBoxButtons.YesNo,MessageBoxIcon.Question)==DialogResult.Yes);
-   Append("Firmware written and verified by esptool. Next choose Read setup login (USB), join the displayed Wi-Fi, then open controller setup.");
+   Append("Firmware written and verified by esptool. Next choose Start setup AP (USB), join the displayed Wi-Fi, then open controller setup.");
   }
   async Task SetupLogin(CancellationToken ct){
    string port=ports.Text;
@@ -68,8 +68,8 @@ namespace Blaze {
      string data="";var until=DateTime.UtcNow.AddSeconds(8);
      while(DateTime.UtcNow<until){ct.ThrowIfCancellationRequested();try{data+=serial.ReadExisting();}catch(TimeoutException){}
       var ap=System.Text.RegularExpressions.Regex.Match(data,@"BlazePwifi setup AP: ([^\r\n]+)");
-      var pass=System.Text.RegularExpressions.Regex.Match(data,@"Setup password: ([^\r\n]+)");
-      if(ap.Success&&pass.Success)return new[]{ap.Groups[1].Value.Trim(),pass.Groups[1].Value.Trim()};
+
+      if(ap.Success)return new[]{ap.Groups[1].Value.Trim()};
       Thread.Sleep(100);
      }throw new IOException("No setup response. Wait for the controller to boot and try again.");
     }
@@ -78,10 +78,7 @@ namespace Blaze {
     var flow=new FlowLayoutPanel{Dock=DockStyle.Fill,FlowDirection=FlowDirection.TopDown,Padding=new Padding(15)};
     dialog.Controls.Add(flow);
     flow.Controls.Add(new Label{Text="Join Wi-Fi network "+login[0],AutoSize=true});
-    flow.Controls.Add(new Label{Text="Setup password (also the web password for admin)",AutoSize=true});
-    var secret=new TextBox{Text=login[1],UseSystemPasswordChar=true,Width=470};flow.Controls.Add(secret);
-    var reveal=new CheckBox{Text="Show password",AutoSize=true};reveal.CheckedChanged+=(s,e)=>secret.UseSystemPasswordChar=!reveal.Checked;flow.Controls.Add(reveal);
-    flow.Controls.Add(new Label{Text="Open 192.168.4.1 and use Connect and bind sub-vendo.\nEnter the router Wi-Fi, server address, slot ID and pairing key.",AutoSize=true});
+    flow.Controls.Add(new Label{Text="This setup network is open. Join it and visit 192.168.4.1.\nSave the router Wi-Fi settings, then approve and configure the controller in Coin slots.",AutoSize=true});
     dialog.ShowDialog(this);
    }
   }
