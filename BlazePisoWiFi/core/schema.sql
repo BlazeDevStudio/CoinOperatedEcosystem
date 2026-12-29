@@ -1,6 +1,16 @@
 PRAGMA journal_mode=DELETE;
 PRAGMA synchronous=FULL;
 BEGIN IMMEDIATE;
+CREATE TABLE IF NOT EXISTS system_action(seq INTEGER PRIMARY KEY,action TEXT NOT NULL,actor TEXT NOT NULL,stamp INTEGER NOT NULL,state TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS bonus_config(id INTEGER PRIMARY KEY CHECK(id=1),revision INTEGER NOT NULL);
+INSERT OR IGNORE INTO bonus_config VALUES(1,0);
+CREATE TABLE IF NOT EXISTS bonus_rule(revision INTEGER NOT NULL,threshold INTEGER NOT NULL CHECK(threshold BETWEEN 1 AND 10000000),seconds INTEGER NOT NULL CHECK(seconds BETWEEN 1 AND 2592000),PRIMARY KEY(revision,threshold));
+CREATE TABLE IF NOT EXISTS purchase_bonus(purchase TEXT PRIMARY KEY,revision INTEGER NOT NULL,awarded INTEGER NOT NULL DEFAULT 0);
+DROP VIEW IF EXISTS bonus_earned;
+CREATE VIEW bonus_earned AS SELECT p.purchase,p.awarded,coalesce(max(b.seconds),0) AS earned
+ FROM purchase_bonus p LEFT JOIN bonus_rule b ON b.revision=p.revision AND b.threshold <=
+ (SELECT coalesce(sum(r.cents),0) FROM collection_ticket t JOIN receipt r ON r.target=t.target WHERE t.purchase=p.purchase)
+ GROUP BY p.purchase;
 CREATE TABLE IF NOT EXISTS slot_rate(slot TEXT PRIMARY KEY,seconds INTEGER NOT NULL CHECK(seconds BETWEEN 1 AND 86400),cents INTEGER NOT NULL CHECK(cents BETWEEN 1 AND 100000));
 CREATE TABLE IF NOT EXISTS customer_label(owner TEXT PRIMARY KEY,label TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS controller_label(slot TEXT PRIMARY KEY,label TEXT NOT NULL);
@@ -19,6 +29,7 @@ CREATE TABLE IF NOT EXISTS session(owner TEXT PRIMARY KEY, ip TEXT NOT NULL, unt
 CREATE TABLE IF NOT EXISTS receipt(seq INTEGER PRIMARY KEY, slot TEXT NOT NULL, nonce TEXT NOT NULL, target TEXT NOT NULL, pulses INTEGER NOT NULL CHECK(pulses BETWEEN 1 AND 255), owner TEXT NOT NULL, ip TEXT NOT NULL, seconds INTEGER NOT NULL, cents INTEGER NOT NULL, stamp INTEGER NOT NULL, UNIQUE(slot,nonce));
 CREATE TABLE IF NOT EXISTS coin_window(target TEXT PRIMARY KEY, slot TEXT NOT NULL, mode TEXT NOT NULL, owner TEXT NOT NULL, ip TEXT NOT NULL, seconds INTEGER NOT NULL, cents INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS receipt_time ON receipt(stamp);
+CREATE INDEX IF NOT EXISTS receipt_target ON receipt(target);
 CREATE UNIQUE INDEX IF NOT EXISTS one_receipt_per_window ON receipt(slot,target);
 CREATE TABLE IF NOT EXISTS collection(slot TEXT PRIMARY KEY, id TEXT UNIQUE NOT NULL, owner TEXT NOT NULL, ip TEXT NOT NULL, closed INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS collection_ticket(target TEXT PRIMARY KEY,purchase TEXT NOT NULL);
@@ -37,6 +48,8 @@ DROP TRIGGER IF EXISTS grant_time;
 CREATE TRIGGER grant_time AFTER INSERT ON receipt BEGIN
  INSERT INTO session(owner,ip,until_at,paused) VALUES(NEW.owner,NEW.ip,NEW.stamp+NEW.seconds,0)
  ON CONFLICT(owner) DO UPDATE SET ip=excluded.ip,until_at=max(session.until_at,NEW.stamp)+session.paused+NEW.seconds,paused=0;
+ UPDATE session SET until_at=until_at+coalesce((SELECT max(0,earned-awarded) FROM bonus_earned WHERE purchase=(SELECT purchase FROM collection_ticket WHERE target=NEW.target)),0) WHERE owner=NEW.owner;
+ UPDATE purchase_bonus SET awarded=max(awarded,(SELECT earned FROM bonus_earned WHERE purchase=purchase_bonus.purchase)) WHERE purchase=(SELECT purchase FROM collection_ticket WHERE target=NEW.target);
  UPDATE slot SET target=lower(hex(randomblob(16))),until_at=unixepoch()+(SELECT idle_seconds FROM coin_policy WHERE id=1)
  WHERE id=NEW.slot AND target=NEW.target AND until_at>=unixepoch()-8
  AND EXISTS(SELECT 1 FROM collection c JOIN collection_ticket t ON t.purchase=c.id

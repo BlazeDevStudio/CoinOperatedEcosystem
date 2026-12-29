@@ -24,6 +24,12 @@ case "$body" in 'net-review '*)
 IFS=' '; set -- $body
 full() { [ "$(cat "$BP_HOME/edition")" = Full ] || deny 'Full edition required'; }
 case "${1:-}" in
+ system-action) [ "$#" = 3 ] || deny;case "$2" in restart|reboot);;*)deny;;esac;shift;r=$(sh "$BP_HOME/system-actions" "$@" 2>&1) || deny "${r:-System action unavailable}";reply "$r";;
+ system-action-log) reply "$(sh "$BP_HOME/system-actions" list)";;
+ restore-review|restore-apply|restore-cancel)
+  r=$(sh "$BP_HOME/restore-web" "$@" 2>&1) || deny "${r:-Invalid settings backup}";reply "$r";;
+ bonus-list|bonus-log|bonus-save|bonus-delete)
+  r=$(sh "$BP_HOME/benefits" "$@" 2>&1) || deny "${r:-Invalid promotion}";reply "$r";;
  whoami) reply "$(sh "$BP_HOME/access-policy" identity)";;
  voucher-plans|voucher-plan-save|voucher-plan-delete|voucher-plan-issue|slot-rates|slot-rate-save|slot-rate-reset|customer-labels|controller-labels|customer-label-save|controller-label-save|voucher-ledger|voucher-policy-save)
   r=$(sh "$BP_HOME/management-extra" "$@" 2>&1) || deny "${r:-Invalid settings}";reply "$r";;

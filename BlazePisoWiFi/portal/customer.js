@@ -137,7 +137,8 @@ byId('coin-panel').addEventListener('cancel',event=>{event.preventDefault();clos
 window.addEventListener('pagehide',stopOpenSound);
 byId('open').onclick = openWindow;
 if (byId('view-rates')) {
-  byId('view-rates').onclick = () => byId('rates-panel').showModal();
+  const bonusRates=document.createElement('div');bonusRates.id='bonus-rates';byId('rates-panel').insertBefore(bonusRates,byId('close-rates'));
+  byId('view-rates').onclick = async() => {byId('rates-panel').showModal();bonusRates.textContent='';if(preview){bonusRates.textContent='Bonus terms are displayed by the live customer portal.';return;}try{const rows=(await call('promotions'+(activeWindow?' '+activeWindow:''))).split('\n').filter(Boolean);if(rows.length){const title=document.createElement('p');title.textContent='Extra time per purchase (highest tier only):';bonusRates.append(title);for(const line of rows){const [amount,seconds]=line.split('|'),p=document.createElement('p');p.textContent='₱'+(+amount/100).toFixed(2)+' → '+(+seconds/60)+' extra minutes';bonusRates.append(p);}}}catch{bonusRates.textContent='Bonus rates unavailable.';}};
   byId('close-rates').onclick = () => byId('rates-panel').close();
 }
 async function act(cmd, output) {

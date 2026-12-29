@@ -36,7 +36,7 @@ function changeAccount(body){
 }
 async function mockAdmin(body){
  const operation=body.split(/[ \n]/)[0],role=station.roles?.[actor]||'admin';
- const reads=['whoami','summary','overview','appearance-get','coin-policy-get','chart','periods','history','daily','report-range','slot-details','collection-log','adjustment-log','customer-labels','controller-labels','voucher-ledger','vouchers','voucher-plans'];
+ const reads=['whoami','summary','overview','appearance-get','coin-policy-get','chart','periods','history','daily','report-range','slot-details','collection-log','adjustment-log','customer-labels','controller-labels','voucher-ledger','vouchers','voucher-plans','bonus-list','bonus-log'];
  const writes=['session-manage','customer-label-save','voucher','voucher-batch','voucher-policy-save','voucher-plan-issue'];
  demand(role==='admin'||reads.includes(operation)||(role==='operator'&&writes.includes(operation)),'This account does not have permission for that operation.');
 
@@ -46,6 +46,11 @@ async function mockAdmin(body){
  const [op,a,b]=body.split(' ');
  if(body==='accounts'||body.startsWith('accounts '))return changeAccount(body);
  switch(op){
+ case 'bonus-list':return (station.bonuses||[]).map(r=>r.join('|')).join('\n');
+ case 'bonus-log':return (station.bonusAwards||[]).slice().reverse().slice(0,200).map(v=>[v.id,new Date(v.stamp).toLocaleString(),demoMac,v.slot,v.cents,v.seconds].join('|')).join('\n');
+ case 'bonus-save':case 'bonus-delete':{
+  const threshold=num(a,1,10000000),rows=(station.bonuses||[]).filter(r=>r[0]!==threshold);if(op==='bonus-save')rows.push([threshold,num(b,1,2592000)]);rows.sort((a,b)=>a[0]-b[0]);demand(rows.length<=10&&rows.every((r,i)=>!i||r[1]>=rows[i-1][1]),'Use up to ten tiers; larger purchases cannot receive a smaller bonus.');station.bonuses=rows;break;
+ }
  case 'voucher-plans':return Object.entries(station.plans||{}).map(([name,v])=>[name,...v].join('|')).join('\n');
  case 'voucher-plan-save':case 'voucher-plan-delete':case 'voucher-plan-issue':{
   demand(/^[A-Za-z0-9_-]{1,32}$/.test(a)&&!Object.hasOwn(Object.prototype,a),'Invalid template name');station.plans??={};
@@ -72,7 +77,11 @@ async function mockAdmin(body){
   const price=num(cents,0,10000000),deadline=days==='keep'?(station.voucherPolicies?.[code]?.expires||0):num(days,0,3650)?Math.floor(Date.now()/1000)+Number(days)*86400:0;
   station.voucherPolicies??={};station.voucherPolicies[code]={expires:deadline,cents:price,revoked:revoked==='1'};break;
  }
- case 'system-get':return [...(station.system||['Blaze-Demo','PST-8','1']),new Date().toLocaleString(),'Offline preview lab.14'].join('\n');
+ case 'system-action-log':return (station.systemActions||[]).slice().reverse().slice(0,100).map(a=>a.join('|')).join('\n');
+ case 'system-action':{
+  demand(['restart','reboot'].includes(a)&&b===(station.system?.[0]||'Blaze-Demo'),'Type the current router name to confirm.');demand(!coinWindow||coinWindow.done||coinWindow.expires<=Date.now(),'Finish active coin purchases before restarting.');demand(!station.networkPending,'Confirm or roll back the pending network change first.');station.systemActions??=[];station.systemActions.push([new Date().toLocaleString(),a,actor,'Simulated request']);remember();return 'Simulated '+a+'. No router was contacted; balances and settings are retained.';
+ }
+ case 'system-get':return [...(station.system||['Blaze-Demo','PST-8','1']),new Date().toLocaleString(),'Offline preview lab.15'].join('\n');
  case 'system-save':station.system=body.split(' ').slice(1);break;
  case 'bandwidth-get':return station.band.join(' ');
  case 'appearance-get':return (station.appearance||['#087da4','#12273c','#eef4fa','comfortable']).join(' ');
@@ -95,7 +104,17 @@ async function mockAdmin(body){
  case 'collection-log':return (station.ends||[]).map(x=>x.join('|')).join('\n');
  case 'adjustment-log':return (station.adjustments||[]).map(x=>x.join('|')).join('\n');
  case 'network-info':return 'Offline preview: example guest bridge br-blaze at 12.6.20.1. Connect to a router to inspect its actual network and radios.';
- case 'backup-export':throw Error('Configuration backups require a connected router. The offline preview contains no controller keys.');
+ case 'backup-export':return btoa(unescape(encodeURIComponent(JSON.stringify(mockBackup()))));
+ case 'restore-review':{
+  let data;try{data=JSON.parse(decodeURIComponent(escape(atob(a))));}catch{throw Error('Choose a preview settings JSON exported from this offline dashboard.');}
+  validateMockBackup(data);demand(!coinWindow||coinWindow.done||coinWindow.expires<=Date.now(),'Finish active coin purchases before restoring settings.');
+  station.restoreReview={data,token:Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,'0')).join(''),actor,before:JSON.stringify(mockBackup()),expires:Date.now()+300000};remember();return station.restoreReview.token+'\nValidated preview settings.\nExisting demo credit, sales, issued vouchers and accounts are preserved.';
+ }
+ case 'restore-apply':case 'restore-cancel':{
+  const review=station.restoreReview;demand(review&&review.token===a&&review.actor===actor,'Review the archive again.');
+  if(op==='restore-apply'){demand(review.expires>Date.now()&&review.before===JSON.stringify(mockBackup()),'Review expired or settings changed. Review the archive again.');demand(!coinWindow||coinWindow.done||coinWindow.expires<=Date.now(),'Finish active coin purchases before restoring settings.');validateMockBackup(review.data);Object.assign(station,structuredClone(review.data.settings));}
+  delete station.restoreReview;remember();return op==='restore-apply'?'Preview settings restored. Credit and sales preserved.':'Restore cancelled.';
+ }
  case 'theme':return JSON.stringify(station.theme);
  case 'publish':station.theme=JSON.parse(body.slice(8));break;
  case 'summary':return [station.seconds+'|'+station.cents,station.sales.length+'|'+station.sales.reduce((n,s)=>n+s.cents,0),...station.sessions.map(s=>[s.mac,s.ip,left(s),s.held].join('|'))].join('\n');
@@ -131,24 +150,42 @@ async function mockAdmin(body){
 function guestCommand(action){
  const [op,arg]=action.split(' '),s=customer(),now=Date.now();
  if(op==='offers')return Object.keys(station.slots).map(id=>[id,station.controllerLabels?.[id]||id,...(coinWindow?.slot===id&&!coinWindow.done&&coinWindow.expires>Date.now()?[coinWindow.seconds,coinWindow.cents]:station.slotRates?.[id]||[station.seconds,station.cents])].join('|')).join('\n');
+ if(op==='promotions')return (arg?(coinWindow?.id===arg?coinWindow.bonuses||[]:[]):station.bonuses||[]).map(r=>r.join('|')).join('\n');
  if(op==='identity')return s.ip+'|'+s.mac;
  if(op==='status')return [left(s)+'|'+s.held,station.seconds+'|'+station.cents,...Object.keys(station.slots)].join('\n');
  if(op==='collect'){
   demand(Object.hasOwn(station.slots,arg),'Choose a sample slot.');
   if(coinWindow?.expires>now&&!coinWindow.done)return coinWindow.id;
-  coinWindow={id:'demo'+(++sequence),slot:arg,expires:now+(station.idle||60)*1000,cents:station.slotRates?.[arg]?.[1]||station.cents,seconds:station.slotRates?.[arg]?.[0]||station.seconds,done:false,pulses:0};remember();return coinWindow.id;
+  coinWindow={id:'demo'+(++sequence),slot:arg,expires:now+(station.idle||60)*1000,cents:station.slotRates?.[arg]?.[1]||station.cents,seconds:station.slotRates?.[arg]?.[0]||station.seconds,done:false,pulses:0,bonuses:structuredClone(station.bonuses||[]),bonus:0};remember();return coinWindow.id;
  }
  if(op==='finish'){if(coinWindow?.id===arg){coinWindow.done=true;station.ends??=[];station.ends.push([new Date().toLocaleString(),coinWindow.slot,'done']);remember();}return 'Done';}
  if(op==='collection-progress'){
   if(!coinWindow||coinWindow.id!==arg)return '0|0|0|0|closed';
-  const w=coinWindow;return [w.done?0:Math.max(0,Math.ceil((w.expires-now)/1000)),w.pulses,w.pulses*w.cents,w.pulses*w.seconds,w.done||w.expires<=now?'closed':'open'].join('|');
+  const w=coinWindow;return [w.done?0:Math.max(0,Math.ceil((w.expires-now)/1000)),w.pulses,w.pulses*w.cents,w.pulses*w.seconds+(w.bonus||0),w.done||w.expires<=now?'closed':'open'].join('|');
  }
  if(op==='pulse'){
   demand(coinWindow&&!coinWindow.done&&coinWindow.expires>now,'Open a coin slot first.');
-  const n=num(arg||'1',1,255),w=coinWindow;w.pulses+=n;w.expires=now+(station.idle||60)*1000;credit(w.seconds*n);station.sales.push({slot:w.slot,stamp:now,pulses:n,cents:w.cents*n,seconds:w.seconds*n});
+  const n=num(arg||'1',1,255),w=coinWindow;w.pulses+=n;w.expires=now+(station.idle||60)*1000;credit(w.seconds*n);const bonus=Math.max(0,...(w.bonuses||[]).filter(r=>r[0]<=w.pulses*w.cents).map(r=>r[1]));credit(Math.max(0,bonus-(w.bonus||0)));w.bonus=bonus;if(bonus){station.bonusAwards??=[];const award={id:w.id,stamp:now,slot:w.slot,cents:w.pulses*w.cents,seconds:bonus},existing=station.bonusAwards.find(a=>a.id===w.id);if(existing)Object.assign(existing,award);else station.bonusAwards.push(award);}station.sales.push({slot:w.slot,stamp:now,pulses:n,cents:w.cents*n,seconds:w.seconds*n});
  }else if(op==='pause'){demand(!s.held&&left(s)>0,'No running session.');s.held=left(s);s.end=0;
  }else if(op==='resume'){demand(s.held,'No paused session.');s.end=now+s.held*1000;s.held=0;
  }else if(op==='redeem'){const code=Object.hasOwn(station.vouchers,arg)?arg:String(arg||'').toLowerCase();demand(Object.hasOwn(station.vouchers,code),'Voucher unavailable or already used.');const policy=station.voucherPolicies?.[code];demand(!policy?.revoked&&(!policy?.expires||policy.expires*1000>now),'Voucher unavailable or expired.');credit(station.vouchers[code]);delete station.vouchers[code];if(station.issued?.[code])Object.assign(station.issued[code],{status:"Used",used:demoMac});}
  else throw Error('Unknown demo action.');
  remember();refresh();return op==='redeem'?'Voucher applied':op==='pulse'?'Demo coin received':'Session updated';
+}
+
+const backupFields=['seconds','cents','slots','slotRates','customerLabels','controllerLabels','plans','bonuses','idle','appearance','band','theme'];
+function mockBackup(){const settings={slotRates:{},customerLabels:{},controllerLabels:{},plans:{},bonuses:[],idle:60,appearance:['#087da4','#12273c','#eef4fa','comfortable']};for(const key of backupFields)if(station[key]!==undefined)settings[key]=structuredClone(station[key]);return {format:'blaze-preview-settings-1',settings};}
+function validateMockBackup(data){
+ const object=v=>v&&typeof v==='object'&&!Array.isArray(v),integer=(n,min,max)=>Number.isInteger(n)&&n>=min&&n<=max;
+ demand(object(data)&&data.format==='blaze-preview-settings-1'&&object(data.settings),'Invalid preview settings file.');const s=data.settings;
+ demand(Object.keys(s).every(k=>backupFields.includes(k))&&integer(s.seconds,1,86400)&&integer(s.cents,1,100000),'Invalid rate settings.');
+ demand(object(s.slots)&&Object.entries(s.slots).every(([id,mode])=>/^[A-Za-z0-9_-]{1,32}$/.test(id)&&!Object.hasOwn(Object.prototype,id)&&station.slots[id]===mode),'Controller mappings differ. Restore on the matching station.');
+ for(const key of ['customerLabels','controllerLabels'])if(s[key]!==undefined)demand(object(s[key])&&Object.entries(s[key]).every(([id,label])=>(key==='customerLabels'?/^([0-9a-f]{2}:){5}[0-9a-f]{2}$/.test(id):Object.hasOwn(s.slots,id))&&typeof label==='string'&&new TextEncoder().encode(label).length<=192&&!/[|\n\r\0]/.test(label)),'Invalid display names.');
+ if(s.slotRates!==undefined)demand(object(s.slotRates)&&Object.entries(s.slotRates).every(([id,v])=>Object.hasOwn(s.slots,id)&&Array.isArray(v)&&v.length===2&&integer(v[0],1,86400)&&integer(v[1],1,100000)),'Invalid controller rates.');
+ if(s.plans!==undefined)demand(object(s.plans)&&Object.keys(s.plans).length<=20&&Object.entries(s.plans).every(([id,v])=>/^[A-Za-z0-9_-]{1,32}$/.test(id)&&!Object.hasOwn(Object.prototype,id)&&Array.isArray(v)&&v.length===3&&integer(v[0],1,2592000)&&integer(v[1],0,3650)&&integer(v[2],0,10000000)),'Invalid voucher templates.');
+ if(s.bonuses!==undefined)demand(Array.isArray(s.bonuses)&&s.bonuses.length<=10&&s.bonuses.every((r,i)=>Array.isArray(r)&&r.length===2&&integer(r[0],1,10000000)&&integer(r[1],1,2592000)&&(!i||(r[0]>s.bonuses[i-1][0]&&r[1]>=s.bonuses[i-1][1]))),'Invalid bonus tiers.');
+ if(s.idle!==undefined)demand(integer(s.idle,30,600),'Invalid inactivity window.');
+ if(s.appearance!==undefined)demand(Array.isArray(s.appearance)&&s.appearance.length===4&&s.appearance.slice(0,3).every(c=>/^#[a-f0-9]{6}$/i.test(c))&&['compact','comfortable'].includes(s.appearance[3]),'Invalid appearance.');
+ if(s.band!==undefined)demand(Array.isArray(s.band)&&s.band.length===2&&s.band.every(n=>integer(n,0,1000000)),'Invalid bandwidth.');
+ demand(object(s.theme)&&Object.keys(s.theme).every(k=>Object.hasOwn(factoryTheme,k)&&typeof s.theme[k]==='string')&&new TextEncoder().encode(JSON.stringify(s.theme)).length<=196608,'Invalid portal design.');
 }

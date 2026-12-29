@@ -1,0 +1,33 @@
+#!/bin/sh
+set -efu
+. /usr/lib/blazepiso/common
+if [ "${1:-}" = --worker ];then
+ id=$2;action=$3;sleep 2
+ if [ "$action" = reboot ];then
+  sync
+  # Keep new purchases blocked until a successful reboot clears /tmp.
+  if /sbin/reboot;then exit 0;else db "UPDATE system_action SET state='Failed' WHERE seq=$id";fi
+ else
+  if /etc/init.d/blazepiso restart;then db "UPDATE system_action SET state='Restart command completed' WHERE seq=$id"
+  else db "UPDATE system_action SET state='Failed' WHERE seq=$id";fi
+ fi
+ rmdir /tmp/blazepiso-system-action 2>/dev/null || :
+ exit
+fi
+if [ "${1:-}" = list ];then
+ db "SELECT datetime(stamp,'unixepoch','localtime'),action,actor,state FROM system_action ORDER BY seq DESC LIMIT 100";exit
+fi
+[ "$#" = 2 ] || exit 1
+action=$1;host=$2
+case "$action" in restart|reboot);;*)exit 1;;esac
+command -v setsid >/dev/null || { echo 'Native detached service control is unavailable.';exit 1; }
+[ -n "$host" ] && [ "$host" = "$(uci -q get system.@system[0].hostname)" ] || { echo 'Type the current router name to confirm this action.';exit 1; }
+actor=${REMOTE_USER:-root-tunnel};valid "$actor" '^[A-Za-z0-9_.-]{1,32}$' || exit 1
+exec 8>"$BP_DATA/slot-config.lock";flock -x 8
+[ "$(db 'SELECT count(*) FROM slot WHERE target IS NOT NULL AND until_at>=unixepoch()-8')" = 0 ] || { echo 'Finish active coin purchases before restarting.';exit 1; }
+[ ! -d "$BP_DATA/network-change" ] || { echo 'Confirm or roll back the pending network change first.';exit 1; }
+marker=/tmp/blazepiso-system-action
+mkdir "$marker" 2>/dev/null || { echo 'A system action is already queued.';exit 1; }
+id=$(db "INSERT INTO system_action(action,actor,stamp,state) VALUES('$action','$actor',unixepoch(),'Requested');SELECT last_insert_rowid();") || { rmdir "$marker";exit 1; }
+setsid sh "$BP_HOME/system-actions" --worker "$id" "$action" 8>&- </dev/null >/dev/null 2>&1 &
+echo 'Request queued. This connection will briefly drop. Reopen the dashboard to verify recovery.'

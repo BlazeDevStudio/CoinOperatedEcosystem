@@ -1,0 +1,24 @@
+#!/bin/sh
+set -efu
+. /usr/lib/blazepiso/common
+case "${1:-}" in
+ bonus-list) db 'SELECT threshold,seconds FROM bonus_rule WHERE revision=(SELECT revision FROM bonus_config WHERE id=1) ORDER BY threshold';;
+ bonus-log) db "SELECT p.purchase,max(datetime(r.stamp,'unixepoch','localtime')),min(r.owner),min(r.slot),sum(r.cents),p.awarded FROM purchase_bonus p JOIN collection_ticket t ON t.purchase=p.purchase JOIN receipt r ON r.target=t.target WHERE p.awarded>0 GROUP BY p.purchase ORDER BY max(r.stamp) DESC LIMIT 200";;
+ bonus-save|bonus-delete)
+  op=$1;threshold=${2:-};uint "$threshold" 10000000 || exit 1
+  if [ "$op" = bonus-save ];then [ "$#" = 3 ] && uint "$3" 2592000 || exit 1;seconds=$3;else [ "$#" = 2 ] || exit 1;fi
+  # Rules are versioned. Existing purchases keep their original promotion.
+  result=$(db "BEGIN IMMEDIATE;
+   CREATE TEMP TABLE candidate(threshold INTEGER PRIMARY KEY,seconds INTEGER NOT NULL);
+   INSERT INTO candidate SELECT threshold,seconds FROM bonus_rule WHERE revision=(SELECT revision FROM bonus_config WHERE id=1);
+   DELETE FROM candidate WHERE threshold=$threshold;
+   $(if [ "$op" = bonus-save ];then printf 'INSERT INTO candidate VALUES(%s,%s);' "$threshold" "$seconds";fi)
+   CREATE TEMP TABLE valid(v INTEGER CHECK(v=1));
+   INSERT INTO valid SELECT CASE WHEN count(*)<=10 AND NOT EXISTS(SELECT 1 FROM candidate a JOIN candidate b ON a.threshold<b.threshold WHERE a.seconds>b.seconds) THEN 1 ELSE 0 END FROM candidate;
+   UPDATE bonus_config SET revision=revision+1 WHERE id=1;
+   INSERT INTO bonus_rule SELECT (SELECT revision FROM bonus_config WHERE id=1),threshold,seconds FROM candidate;
+   DELETE FROM bonus_rule WHERE revision!=(SELECT revision FROM bonus_config WHERE id=1) AND revision NOT IN (SELECT revision FROM purchase_bonus);
+   COMMIT;" 2>&1) || { echo 'Use up to ten tiers; larger purchase amounts must not receive a smaller bonus.';exit 1; }
+  echo 'Promotion saved. Open purchases retain their original tiers.';;
+ *)exit 1;;
+esac

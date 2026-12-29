@@ -143,3 +143,16 @@ Settings backup and installer restore now include names, per-controller rates an
 The offline admin includes the same controls with browser-local data. Use **Preview account access** to try operator and viewer restrictions. Nothing in that preview changes your hardware. Lab.14 updates the software packages and installer; router installation and ESP flashing remain paused. The controller BIN is unchanged from lab.11.
 
 For the current feature gaps, see `docs/LPB-EasyWiFi-Reconciliation.md`. Automated evidence covers packaged OpenWrt accounting/API code in an isolated VM, packaged customer JavaScript, and the interactive offline admin. Physical validation remains the owner's task.
+
+
+## Management additions in lab.15
+
+**Coin rate → Purchase bonuses** sets up to ten purchase-amount thresholds. Enter extra minutes, not total purchased minutes. The highest reached tier supplies the total bonus; tiers do not stack. Both the base rate and promotion are fixed when Insert Coin opens. A promotion change applies to the next purchase. Bonus time commits with the paid receipt, so retries cannot award it twice and a failed write rolls back both. **Activity logs → Granted purchase bonuses** shows promotional time separately from coin sales. The customer rates dialog displays the current offer.
+
+**Configuration backup → Restore station settings** accepts a Blaze settings TGZ up to 128 KiB. Review it, then select Restore these settings. Reviews expire after five minutes and are rejected if station settings change. Finish coin purchases first. Restores preserve existing receipts, time balances, issued vouchers and accounts. Names, voucher templates, promotion tiers and per-controller rates are included. Use the installer for larger archives, up to 1 MiB compressed; expanded archives are limited to 4 MiB. Backups containing incompatible controller mappings are refused. Preview backups use a separate JSON format with no hardware keys; they are not router restoration files.
+
+**System settings → Restart controls** can restart Blaze or reboot OpenWrt. Type the current router name to confirm. The router rejects active coin purchases or a pending network change, queues a detached native action, and records the request. Reopen the dashboard after the connection drops to verify recovery. A queued reboot request is not proof that the router completed its boot. Native setsid is required for browser restore and restart controls. Preview requests are simulated and never contact hardware.
+
+The normal installer start no longer issues a redundant stop of an already-stopped service. Re-selecting an unchanged controller mapping preserves its health information. The supplied installation log showed successful verification; disabled firewall-rule notices are preserved rather than changing unrelated firewall configuration.
+
+Router installation and ESP flashing remain paused for lab.15. The ESP firmware is unchanged. Software tests run locally against packaged code and an isolated OpenWrt userspace VM; physical restart, restore and coin-acceptor checks remain for the owner.

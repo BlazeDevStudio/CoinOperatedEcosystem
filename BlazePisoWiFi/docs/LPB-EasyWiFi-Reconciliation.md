@@ -1,4 +1,4 @@
-# LPB / EasyWiFi reference reconciliation — lab.14
+# LPB / EasyWiFi reference reconciliation — lab.15
 
 Reference: owner-provided Blaze-admin-offline.html, LPB-admin-offline-WIP.html, Blaze-portal-editor.js and README in Blaze-LPB-Draft-2026-12-28. The bundled Blaze source retains the older editor; the current lab.12 network work was preserved. The README identifies browser-only CRUD and incomplete screens; those were not treated as working router features.
 
@@ -10,7 +10,7 @@ This is a feature-level reconciliation of the supplied recreation, not a claim o
 | My Profile / Guest Account | Partial | Administrator, operator and viewer roles now have server-enforced access rules and a shared guest/WAN login. Personal profile fields remain. |
 | Active User | Partial | Time adjustments, pause/resume/revoke and persisted customer names work. Data quotas, session validity and per-user directional speed remain. |
 | Express Voucher | Partial | Reusable templates, batch creation, face-value labels, redemption deadlines, revocation, status filters and ticket printing now work. Data quotas and validity after first redemption remain. |
-| Coin Settings / Bonuses | Partial | Station rates, per-controller overrides and inactivity renewal work. Opening rates are retained across rapid pulse batches. Bonus tiers remain. |
+| Coin Settings / Bonuses | Partial | Station rates, per-controller overrides and inactivity renewal work. Opening rates are retained across rapid pulse batches. Lab.15 adds versioned purchase bonus tiers and a separate bonus history. Bonus-driven validity changes remain. |
 | Sub Vendo | Partial | Binding, configurable pins/LCD, health, lamps, friendly names and per-controller rates work. Per-vendo VLAN assignment remains separate from the existing SSID/VLAN network settings. |
 | Home and Splash source editors | Implemented in lab.13 | Line numbers, indentation, insertion tools, HTML/CSS edits and live preview; source syntax colors and drag-and-drop layout remain. |
 | Portal design library | Implemented in lab.13 | Three router-saved themes with 384 KiB total budget; validated save/load/delete; separate publish; JSON import/export. |
@@ -23,9 +23,9 @@ This is a feature-level reconciliation of the supplied recreation, not a claim o
 | Logs | Partial | Receipt, collection and operator-adjustment logs exist. Both voucher lists now consistently show unused, used, revoked and expired codes. Full account/action audit history remains. |
 | Other Settings / Domain Access | Remaining | Domain allow/block enforcement, sharing policies and explicit MAC transfer workflow require backend implementation. |
 | General / Timezone | Partial | Brand, router hostname, presets and NTP exist; full IANA mapping and connectivity-gated portal policy remain. |
-| Backup / Restore | Partial | Settings export and installer restore exist; browser restoration and financial disaster recovery workflow remain. Named-theme JSON export is separate. |
+| Backup / Restore | Partial | Settings export, installer restore and browser review/apply/cancel restoration now work. Full financial disaster recovery remains. Named-theme JSON export is separate. |
 | Remote Monitor / Net Speed Test | Remaining | Local diagnostics exist; authenticated remote reporting and measured throughput remain. |
-| Update System / Shutdown | Partial | Installer update/repair exists; dashboard update and power actions remain. |
+| Update System / Shutdown | Partial | Installer update/repair plus guarded dashboard service restart and router reboot now work. Dashboard software update and hardware shutdown remain. |
 | Activate / Media Center / Charging Station | Excluded from current PisoWiFi core | No external activation, charging product or paid-media dependencies added. |
 
 ## Recheck and UX changes
@@ -42,4 +42,15 @@ The customer portal shows friendly controller names and the selected controller'
 
 Sales reports, voucher creation and voucher management have separate view buttons. The voucher inventory pages through old codes; the detailed lifecycle/print view loads the latest 500. Printing includes only unused rows matching the search. The interface is checked at phone and desktop widths. All changes are local build changes: router installation, ESP flashing and physical testing remain paused.
 
-This remains a partial reconciliation, not full LPB/EasyWiFi feature parity. Outstanding backend work includes bonus tiers, data quotas, session validity, per-user directional shaping, domain access rules, MAC transfer, browser restore, full timezone choices and dashboard power/update controls. These are not shown as functioning controls.
+This remains a partial reconciliation, not full LPB/EasyWiFi feature parity. Outstanding backend work includes data quotas, session validity, per-user directional shaping, domain access rules, MAC transfer, full timezone choices, dashboard software update and hardware shutdown. These are not shown as functioning controls.
+
+
+## Lab.15 implementation and recheck
+
+Purchase bonuses are real accounting behavior in both editions. Configure up to ten amount thresholds and extra-time awards. The highest reached tier defines the total extra time for one Insert Coin purchase; thresholds do not stack. The customer rates dialog describes the offer. A purchase snapshots the promotion revision when opened. Changing or deleting tiers cannot change that purchase. Bonus increases occur inside the same SQLite transaction as the coin receipt and base credit. Retry, write-failure rollback, resumed delivery and late settlement after Done are tested. Base sales remain in the receipt ledger; promotional seconds have a separate history. This is an extra-time model; the reference's bonus-linked validity field remains outstanding.
+
+Browser restore accepts a private settings TGZ up to 128 KiB. It validates before applying, rejects changed/expired reviews, checks hardware mappings and blocks active coin purchases. Expansion is bounded to 4 MiB. SQL constraints, design and bandwidth settings are checked before persistent changes. Issued vouchers, receipts, balances and administrator accounts are retained. The offline preview uses its own clearly identified JSON export and simulates the same review/restore flow without router keys. Larger TGZ files use the installer (1 MiB compressed limit); this remains settings recovery, not a full financial database restore.
+
+System settings now sends real service-restart and router-reboot requests, with typed hostname confirmation, an active-purchase guard and a pending-network-change guard. Requests are recorded with the acting account. Detached native workers allow the response to arrive before the listener stops. Preview actions are explicitly simulated. The native command dispatch is verified with VM fixtures; no physical reboot is claimed. Hardware power-off and dashboard software updates remain unimplemented.
+
+The supplied installation log reports successful portal/admin/ledger/firewall verification. Disabled blaze_wired_admin warnings indicate a disabled rule, which is preserved. A redundant restart after the installer's explicit stop can request deletion of an absent service. The normal install path now uses start, and selecting the already-current controller mapping does not re-register services or erase its health timestamp. Physical confirmation of these log changes remains paused.

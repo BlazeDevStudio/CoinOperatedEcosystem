@@ -29,6 +29,13 @@ if [ "$mode" = esp ] && [ ! -s "$BP_DATA/keys/$id" ];then
  openssl rand -hex 32 > "$BP_DATA/keys/.$id.new" && mv "$BP_DATA/keys/.$id.new" "$BP_DATA/keys/$id"
 fi
 spec="$BP_DATA/drivers/$id"
+current=$(db "SELECT mode FROM slot WHERE id='$id'")
+if [ "$current" = "$mode" ];then
+ if { [ "$mode" = esp ] && [ ! -e "$spec" ]; } || { [ "$mode" != esp ] && [ -f "$spec" ] && [ "$(cat "$spec")" = "$*" ]; };then
+  echo "Configured $id ($mode); mapping already current"
+  exit 0
+ fi
+fi
 for other in "$BP_DATA"/drivers/*;do
  [ -f "$other" ] && [ "$other" != "$spec" ] && [ "$mode" != esp ] || continue
  read -r kind dev line edge inhibit rest < "$other" || exit 1

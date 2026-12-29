@@ -1,0 +1,36 @@
+#!/bin/sh
+set -eu
+. /usr/lib/blazepiso/common
+op=$1;arg=${2:-}
+base=/tmp/blazepiso-restore-review
+mkdir -p "$base";chmod 700 "$base"
+exec 9>"$BP_DATA/restore-review.lock";flock -x 9
+actor=${REMOTE_USER:-root-tunnel};valid "$actor" '^[A-Za-z0-9_.-]{1,32}$' || exit 1
+fingerprint(){
+ values=$(db "SELECT seconds,cents FROM rate;SELECT id,mode FROM slot ORDER BY id;SELECT * FROM slot_rate ORDER BY slot;SELECT owner,hex(label) FROM customer_label ORDER BY owner;SELECT slot,hex(label) FROM controller_label ORDER BY slot;SELECT * FROM voucher_plan ORDER BY name;SELECT * FROM coin_policy;SELECT threshold,seconds FROM bonus_rule WHERE revision=(SELECT revision FROM bonus_config WHERE id=1) ORDER BY threshold;") || return 1
+ { printf '%s\n' "$values";for file in "$BP_DATA/portal.json" "$BP_DATA/admin-appearance" "$BP_DATA/bandwidth" "$BP_DATA"/keys/* "$BP_DATA"/drivers/*;do [ ! -f "$file" ] || sha256sum "$file";done; } | sha256sum | cut -d' ' -f1
+}
+case "$op" in
+ restore-review)
+  command -v setsid >/dev/null || { echo 'Native detached service control is unavailable.';exit 1; }
+  [ "$#" = 2 ] && [ "${#arg}" -le 174764 ] && valid "$arg" '^[A-Za-z0-9+/]+={0,2}$' || { echo 'Select a settings archive up to 128 KiB.';exit 1; }
+  token=$(random_hex);hex32 "$token" || exit 1
+  temp=$(mktemp -d "$base/review.XXXXXX");trap 'rm -rf "$temp"' EXIT
+  printf '%s' "$arg" | openssl base64 -d -A > "$temp/archive"
+  [ "$(wc -c < "$temp/archive")" -le 131072 ] || exit 1
+  sh "$BP_HOME/restore" check < "$temp/archive" > "$temp/summary" || { cat "$temp/summary";exit 1; }
+  fingerprint > "$temp/before"
+  printf '%s\n' "$actor" > "$temp/actor";printf '%s\n' "$token" > "$temp/token";echo "$(( $(date +%s) + 300 ))" > "$temp/expires"
+  rm -rf "$base/active";mv "$temp" "$base/active"
+  printf '%s\n' "$token";cat "$base/active/summary";;
+ restore-apply|restore-cancel)
+  hex32 "$arg" && [ -d "$base/active" ] && [ "$(cat "$base/active/token")" = "$arg" ] && [ "$(cat "$base/active/actor")" = "$actor" ] || { echo 'Review the archive again before applying.';exit 1; }
+  if [ "$op" = restore-cancel ];then rm -rf "$base/active";echo 'Restore cancelled.';exit;fi
+  [ "$(date +%s)" -le "$(cat "$base/active/expires")" ] && [ "$(fingerprint)" = "$(cat "$base/active/before")" ] || { echo 'The review expired or settings changed. Review the archive again.';exit 1; }
+  mkdir /tmp/blazepiso-system-action 2>/dev/null || { echo 'A system action is already queued.';exit 1; }
+  if ! BP_DEFER_RESTART=1 sh "$BP_HOME/restore" < "$base/active/archive";then rmdir /tmp/blazepiso-system-action;exit 1;fi
+  rm -rf "$base/active"
+  # Release the CGI response before restarting its own listener.
+  setsid sh -c 'sleep 2;/etc/init.d/blazepiso restart;rmdir /tmp/blazepiso-system-action' 9>&- </dev/null >/dev/null 2>&1 &;;
+ *)exit 1;;
+esac

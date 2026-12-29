@@ -3,17 +3,23 @@ set -eu
 . /usr/lib/blazepiso/common
 d=$(mktemp -d /tmp/blazepiso-restore.XXXXXX);trap 'rm -rf "$d"' EXIT
 cat > "$d/input.tgz"; [ "$(wc -c < "$d/input.tgz")" -le 1048576 ]
+# Bound expansion before inspecting members; never unpack arbitrary paths to disk.
+gzip -dc "$d/input.tgz" | head -c 4194305 > "$d/input.tar"
+[ "$(wc -c < "$d/input.tar")" -le 4194304 ] || { echo 'Expanded backup exceeds 4 MiB.';exit 1; }
+tar -tf "$d/input.tar" > "$d/members" || exit 1
+exec 8>"$BP_DATA/slot-config.lock";flock -x 8
+[ "$(db 'SELECT count(*) FROM slot WHERE target IS NOT NULL AND until_at>=unixepoch()-8')" = 0 ] || { echo 'Finish active coin purchases before restoring settings.';exit 1; }
 # Read named members to stdout. Never extract arbitrary archive paths or links.
-tar -xOzf "$d/input.tgz" rate > "$d/rate"
+tar -xOf "$d/input.tar" rate > "$d/rate"
 IFS='|' read -r sec cents < "$d/rate";uint "$sec" 86400 && uint "$cents" 100000
-tar -xOzf "$d/input.tgz" slots > "$d/slots"
+tar -xOf "$d/input.tar" slots > "$d/slots"
 policy=''
-if tar -tzf "$d/input.tgz" | grep -qx coin-idle;then
- idle=$(tar -xOzf "$d/input.tgz" coin-idle);uint "$idle" 600 && [ "$idle" -ge 30 ]
+if grep -qx coin-idle "$d/members";then
+ idle=$(tar -xOf "$d/input.tar" coin-idle);uint "$idle" 600 && [ "$idle" -ge 30 ]
  policy="UPDATE coin_policy SET idle_seconds=$idle WHERE id=1;"
 fi
-if tar -tzf "$d/input.tgz" | grep -qx admin-appearance;then
- tar -xOzf "$d/input.tgz" admin-appearance > "$d/admin-appearance"
+if grep -qx admin-appearance "$d/members";then
+ tar -xOf "$d/input.tar" admin-appearance > "$d/admin-appearance"
  read -r primary sidebar background density extra < "$d/admin-appearance";[ -z "$extra" ]
  for color in "$primary" "$sidebar" "$background";do valid "$color" '^#[a-fA-F0-9]{6}$';done
  case "$density" in compact|comfortable);;*)exit 1;;esac
@@ -22,17 +28,17 @@ mkdir "$d/keys"
 while IFS='|' read -r id mode;do
  slot_id "$id" || exit 1
  case "$mode" in esp)
-  k=$(tar -xOzf "$d/input.tgz" "keys/$id");valid "$k" '^[a-f0-9]{64}$' || exit 1
+  k=$(tar -xOf "$d/input.tar" "keys/$id");valid "$k" '^[a-f0-9]{64}$' || exit 1
   if [ -f "$BP_DATA/keys/$id" ] && [ "$(cat "$BP_DATA/keys/$id")" != "$k" ];then echo 'Pairing key mismatch; reconcile the controller first';exit 1;fi
   printf '%s\n' "$k" > "$d/keys/$id";;
- serial|usb|gpio) tar -xOzf "$d/input.tgz" "drivers/$id" > "$d/spec";cmp -s "$d/spec" "$BP_DATA/drivers/$id" || { echo 'Configure local hardware mapping on this router before restore';exit 1; };;
+ serial|usb|gpio) tar -xOf "$d/input.tar" "drivers/$id" > "$d/spec";cmp -s "$d/spec" "$BP_DATA/drivers/$id" || { echo 'Configure local hardware mapping on this router before restore';exit 1; };;
  *) exit 1;;esac
  [ "$(cat "$BP_HOME/edition")" = Full ] || [ "$id" = slot1 ] || exit 1
  printf "INSERT INTO slot(id,mode) VALUES('%s','%s') ON CONFLICT(id) DO UPDATE SET mode=excluded.mode;\n" "$id" "$mode" >> "$d/sql"
 done < "$d/slots"
 [ -s "$d/sql" ] || exit 1
-if tar -tzf "$d/input.tgz" | grep -qx slot-rates;then
- tar -xOzf "$d/input.tgz" slot-rates > "$d/slot-rates"
+if grep -qx slot-rates "$d/members";then
+ tar -xOf "$d/input.tar" slot-rates > "$d/slot-rates"
  echo 'DELETE FROM slot_rate;' >> "$d/sql"
  while IFS='|' read -r sid seconds price;do
   [ -n "$sid" ] || continue
@@ -42,8 +48,8 @@ if tar -tzf "$d/input.tgz" | grep -qx slot-rates;then
  done < "$d/slot-rates"
 fi
 for member in customer-names controller-names;do
- if tar -tzf "$d/input.tgz" | grep -qx "$member";then
-  tar -xOzf "$d/input.tgz" "$member" > "$d/$member"
+ if grep -qx "$member" "$d/members";then
+  tar -xOf "$d/input.tar" "$member" > "$d/$member"
   table=customer_label;[ "$member" != controller-names ] || table=controller_label
   printf 'DELETE FROM %s;\n' "$table" >> "$d/sql"
   while IFS='|' read -r id label;do
@@ -55,8 +61,8 @@ for member in customer-names controller-names;do
   done < "$d/$member"
  fi
 done
-if tar -tzf "$d/input.tgz" | grep -qx voucher-plans;then
- tar -xOzf "$d/input.tgz" voucher-plans > "$d/voucher-plans"
+if grep -qx voucher-plans "$d/members";then
+ tar -xOf "$d/input.tar" voucher-plans > "$d/voucher-plans"
  [ "$(wc -l < "$d/voucher-plans")" -le 20 ] || exit 1
  echo 'DELETE FROM voucher_plan;' >> "$d/sql"
  while IFS='|' read -r name seconds days price;do
@@ -66,18 +72,43 @@ if tar -tzf "$d/input.tgz" | grep -qx voucher-plans;then
   printf "INSERT INTO voucher_plan VALUES('%s',%s,%s,%s);\n" "$name" "$seconds" "$days" "$price" >> "$d/sql"
  done < "$d/voucher-plans"
 fi
-if tar -tzf "$d/input.tgz" | grep -qx portal.json;then
- tar -xOzf "$d/input.tgz" portal.json > "$d/portal.json"
- sh "$BP_HOME/save-theme" < "$d/portal.json"
+if grep -qx bonus-tiers "$d/members";then
+ tar -xOf "$d/input.tar" bonus-tiers > "$d/bonus-tiers"
+ [ "$(wc -l < "$d/bonus-tiers")" -le 10 ] || exit 1
+ echo 'UPDATE bonus_config SET revision=revision+1 WHERE id=1;' >> "$d/sql"
+ last_amount=0;last_seconds=0
+ while IFS='|' read -r amount seconds;do
+  [ -n "$amount" ] || continue
+  uint "$amount" 10000000 && uint "$seconds" 2592000 && [ "$amount" -gt "$last_amount" ] && [ "$seconds" -ge "$last_seconds" ] || exit 1
+  printf "INSERT INTO bonus_rule SELECT revision,%s,%s FROM bonus_config WHERE id=1;\n" "$amount" "$seconds" >> "$d/sql"
+  last_amount=$amount;last_seconds=$seconds
+ done < "$d/bonus-tiers"
 fi
-for key in "$d"/keys/*;do [ ! -f "$key" ] || cp "$key" "$BP_DATA/keys/";done
-db "BEGIN IMMEDIATE; UPDATE rate SET seconds=$sec,cents=$cents;$policy $(cat "$d/sql") COMMIT;"
-if tar -xOzf "$d/input.tgz" bandwidth > "$d/bandwidth" 2>/dev/null;then
- read -r total per < "$d/bandwidth"
+if grep -qx portal.json "$d/members";then
+ tar -xOf "$d/input.tar" portal.json > "$d/portal-input.json"
+ BP_DATA="$d" sh "$BP_HOME/save-theme" < "$d/portal-input.json"
+fi
+if grep -qx bandwidth "$d/members";then
+ tar -xOf "$d/input.tar" bandwidth > "$d/bandwidth"
+ read -r total per extra < "$d/bandwidth";[ -z "$extra" ]
  for n in "$total" "$per";do [ "$n" = 0 ] || uint "$n" 1000000 || exit 1;done
  [ "$(cat "$BP_HOME/edition")" = Full ] || per=0
- printf '%s %s\n' "$total" "$per" > "$BP_DATA/bandwidth.new";mv "$BP_DATA/bandwidth.new" "$BP_DATA/bandwidth"
+ printf '%s %s\n' "$total" "$per" > "$d/bandwidth"
 fi
-[ ! -f "$d/admin-appearance" ] || cp "$d/admin-appearance" "$BP_DATA/admin-appearance"
-/etc/init.d/blazepiso restart
+# Validate SQL constraints before writing any persistent files.
+sql="UPDATE rate SET seconds=$sec,cents=$cents;$policy $(cat "$d/sql")"
+db "BEGIN IMMEDIATE;$sql ROLLBACK;" >/dev/null
+if [ "${1:-}" = check ];then
+ printf 'Validated settings backup: %s controller(s).\n' "$(wc -l < "$d/slots")"
+ echo 'Restores rates, design, names, promotions, voucher templates and verified controller settings present in the archive.'
+ echo 'Existing receipts, customer credit, issued vouchers and administrator accounts are preserved.'
+ exit 0
+fi
+# Store the financial-neutral changes in one transaction. Never replace the ledger.
+db "BEGIN IMMEDIATE;$sql COMMIT;"
+for key in "$d"/keys/*;do [ ! -f "$key" ] || cp "$key" "$BP_DATA/keys/";done
+for name in portal.json bandwidth admin-appearance;do
+ [ ! -f "$d/$name" ] || { cp "$d/$name" "$BP_DATA/$name.new";mv "$BP_DATA/$name.new" "$BP_DATA/$name"; }
+done
+if [ "${BP_DEFER_RESTART:-0}" != 1 ];then /etc/init.d/blazepiso restart 8>&-;fi
 echo 'Rate and verified slot settings restored. Existing receipts and session balances preserved.'
