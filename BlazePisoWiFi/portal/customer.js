@@ -41,7 +41,10 @@ window.addEventListener('message',event=>{if(event.origin!==location.origin || e
 
 function applyDesign(theme) {
   currentTheme=theme;loopOpen=theme.sound_loop_open==='1';
-  applyLayout(theme.custom_html||'');customStyle.textContent=theme.custom_css||'';eventSounds={open:theme.sound_open,credit:theme.sound_credit};
+  applyLayout(theme.custom_html||'');customStyle.textContent=theme.custom_css||'';eventSounds={open:theme.sound_open_enabled==='0'?'':theme.sound_open,credit:theme.sound_credit_enabled==='0'?'':theme.sound_credit};
+  let logo=document.getElementById('blaze-brand-image');if(!logo){logo=document.createElement('img');logo.id='blaze-brand-image';logo.alt='';logo.style.cssText='display:block;max-width:180px;max-height:100px;margin:12px auto;object-fit:contain';document.querySelector('main').prepend(logo);}
+  const validImage=s=>/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(s||'');logo.hidden=!validImage(theme.image_logo);if(!logo.hidden)logo.src=theme.image_logo;else logo.removeAttribute('src');
+  document.body.style.backgroundImage=validImage(theme.image_background)?'url("'+theme.image_background+'")':'';document.body.style.backgroundSize='cover';
   for (const node of document.querySelectorAll('[data-theme]')) {
     if (typeof theme[node.dataset.theme] === 'string') node.textContent = theme[node.dataset.theme];
   }

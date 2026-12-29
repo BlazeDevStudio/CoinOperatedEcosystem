@@ -32,6 +32,8 @@ def package(edition, out, verifier=None, portal_template=None):
     add("payload/admin/management.js","portal/management.js")
     add("payload/admin/network.js","portal/network.js")
     add("payload/save-theme","openwrt/save-theme")
+    add("payload/theme-library","openwrt/theme-library")
+    add("payload/admin/studio.js","portal/studio.js")
     add("payload/local-admin","openwrt/local-admin")
     add("payload/uplink-cgi/access","openwrt/uplink-api")
     add("payload/uplink/index.html","portal/uplink-entry.html")

@@ -1,4 +1,10 @@
-# Blaze PisoWiFi 0.7.0-lab.12
+# Blaze PisoWiFi 0.7.0-lab.13
+
+## Lab.13 portal studio
+
+The real and offline editors now include line-numbered HTML/CSS fields, Tab indentation, insertion tools, phone/tablet previews, logo/background uploads, sound mute switches, design JSON import/export, and three named router themes (384 KiB total). Images are PNG/JPEG/WebP, up to 16 KiB each. Save/load changes the draft; Publish applies it to customers. Theme files are validated by the same backend as publishing. Export named themes separately before uninstalling or moving routers.
+
+See [the new reference reconciliation](docs/LPB-EasyWiFi-Reconciliation.md) for remaining management gaps. Full LPB/EasyWiFi parity is not claimed. The reference AP test was removed; no deployment or flashing occurred for this release. ESP firmware is unchanged.
 
 ## Lab.12 network administration
 

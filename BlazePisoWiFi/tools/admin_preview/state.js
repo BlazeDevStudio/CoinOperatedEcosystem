@@ -31,6 +31,8 @@ function changeAccount(body){
  users.set(name,value);return 'Saved';
 }
 async function mockAdmin(body){
+ if(body.startsWith('themes-')){station.themes??={};const [head,...rest]=body.split('\n'),[op,name]=head.split(' ');if(op==='themes-list')return Object.keys(station.themes).join('\n');if(!/^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$/.test(name||''))throw Error('Invalid theme name');if(op==='themes-load'){if(!Object.hasOwn(station.themes,name))throw Error('Theme unavailable');return JSON.stringify(station.themes[name]);}if(op==='themes-delete'){delete station.themes[name];remember();return 'Saved theme deleted.';}if(op==='themes-save'){if(!Object.hasOwn(station.themes,name)&&Object.keys(station.themes).length>=3)throw Error('Keep up to three themes.');const draft=JSON.parse(rest.join('\n'));const all={...station.themes,[name]:draft};if(new TextEncoder().encode(JSON.stringify(all)).length>393216)throw Error('Theme library limit is 384 KiB.');station.themes=all;remember();return 'Theme saved. Publish separately.';}}
+
  if(body.startsWith('net-'))return mockNetwork(body);
  const [op,a,b]=body.split(' ');
  if(body==='accounts'||body.startsWith('accounts '))return changeAccount(body);

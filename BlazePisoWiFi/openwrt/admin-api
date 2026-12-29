@@ -12,12 +12,18 @@ else
 fi
 read_post 196608 || deny
 case "$body" in accounts|'accounts '*) printf '%s\n' "$body" | sh "$BP_HOME/accounts";exit;;esac
+case "$body" in 'themes-save '*)
+ name=$(printf '%s\n' "$body" | head -n1);name=${name#themes-save }
+ r=$(printf '%s\n' "$body" | tail -n +2 | sh "$BP_HOME/theme-library" save "$name" 2>&1) || deny "${r:-Invalid design}"
+ reply "$r";;esac
 case "$body" in 'net-review '*)
  r=$(printf '%s' "${body#net-review }" | sh "$BP_HOME/network-settings" review 2>&1) || deny "${r:-Invalid network settings}"
  reply "$r";;esac
 IFS=' '; set -- $body
 full() { [ "$(cat "$BP_HOME/edition")" = Full ] || deny 'Full edition required'; }
 case "${1:-}" in
+ themes-list|themes-load|themes-delete)
+   op=${1#themes-};shift;r=$(sh "$BP_HOME/theme-library" "$op" "$@" 2>&1) || deny "${r:-Theme unavailable}";reply "$r";;
  net-inventory|net-apply|net-confirm|net-rollback)
    op=${1#net-};shift
    r=$(sh "$BP_HOME/network-settings" "$op" "$@" 2>&1) || deny "${r:-Network operation failed}"

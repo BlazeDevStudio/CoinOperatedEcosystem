@@ -1,0 +1,23 @@
+#!/bin/sh
+set -e
+. /usr/lib/blazepiso/common
+mkdir -p "$BP_DATA/themes"
+exec 8>"$BP_DATA/theme-library.lock";flock -x 8
+op=${1:-list};name=${2:-}
+if [ "$op" = list ];then for p in "$BP_DATA"/themes/*.json;do [ -f "$p" ] && basename "$p" .json;done;exit 0;fi
+valid "$name" '^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$' || exit 1
+case "$op" in
+ load) cat "$BP_DATA/themes/$name.json";;
+ delete) rm -f "$BP_DATA/themes/$name.json";echo 'Saved theme deleted.';;
+ save)
+ count=$(find "$BP_DATA/themes" -name '*.json' | wc -l)
+ [ -f "$BP_DATA/themes/$name.json" ] || [ "$count" -lt 3 ] || { echo 'Keep up to three router themes. Export or delete one first.';exit 1; }
+ tmp=$(mktemp -d "$BP_DATA/theme-check.XXXXXX");trap 'rm -rf "$tmp"' EXIT
+ BP_DATA="$tmp" sh "$BP_HOME/save-theme" || { echo 'Invalid design; saved theme unchanged.';exit 1; }
+ size=$(wc -c < "$tmp/portal.json");old=0;[ ! -f "$BP_DATA/themes/$name.json" ] || old=$(wc -c < "$BP_DATA/themes/$name.json")
+ total=$(du -sk "$BP_DATA/themes" | awk '{print $1}')
+ [ $((total*1024+size-old)) -le 393216 ] || { echo 'Theme library limit is 384 KiB. Export or reduce assets first.';exit 1; }
+ free=$(df -Pk "$BP_DATA" | awk 'END{print $4}');[ $((free*1024-size)) -ge 524288 ] || { echo 'Keep at least 512 KiB free before saving themes.';exit 1; }
+ mv "$tmp/portal.json" "$BP_DATA/themes/$name.json";echo 'Theme saved on this router. Publish separately to change the portal.';;
+ *)exit 1;;
+esac
