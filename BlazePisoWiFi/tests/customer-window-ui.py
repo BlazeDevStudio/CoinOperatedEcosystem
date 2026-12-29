@@ -11,6 +11,7 @@ def api(action):
  calls.append(action)
  if action=='identity':return '192.0.2.21|02:00:00:00:00:21'
  if action=='status':return str(s['pulses']*600)+'|0\n600|100\nslot1'
+ if action=='offers':return 'slot1|Main coin slot|600|100'
  if action=='collect slot1':s.update(open=True,collects=s['collects']+1);return token
  if action=='collection-progress '+token:return '|'.join(map(str,[s['left'],s['pulses'],s['pulses']*100,s['pulses']*600,'open' if s['open'] else 'closed']))
  if action=='finish '+token:s.update(open=False,finishes=s['finishes']+1);return 'Done'

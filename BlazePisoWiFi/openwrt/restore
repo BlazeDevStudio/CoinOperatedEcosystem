@@ -31,6 +31,41 @@ while IFS='|' read -r id mode;do
  printf "INSERT INTO slot(id,mode) VALUES('%s','%s') ON CONFLICT(id) DO UPDATE SET mode=excluded.mode;\n" "$id" "$mode" >> "$d/sql"
 done < "$d/slots"
 [ -s "$d/sql" ] || exit 1
+if tar -tzf "$d/input.tgz" | grep -qx slot-rates;then
+ tar -xOzf "$d/input.tgz" slot-rates > "$d/slot-rates"
+ echo 'DELETE FROM slot_rate;' >> "$d/sql"
+ while IFS='|' read -r sid seconds price;do
+  [ -n "$sid" ] || continue
+  slot_id "$sid" && uint "$seconds" 86400 && uint "$price" 100000 || exit 1
+  grep -q "^$sid|" "$d/slots" || exit 1
+  printf "INSERT INTO slot_rate VALUES('%s',%s,%s);\n" "$sid" "$seconds" "$price" >> "$d/sql"
+ done < "$d/slot-rates"
+fi
+for member in customer-names controller-names;do
+ if tar -tzf "$d/input.tgz" | grep -qx "$member";then
+  tar -xOzf "$d/input.tgz" "$member" > "$d/$member"
+  table=customer_label;[ "$member" != controller-names ] || table=controller_label
+  printf 'DELETE FROM %s;\n' "$table" >> "$d/sql"
+  while IFS='|' read -r id label;do
+   [ -n "$id" ] || continue
+   if [ "$member" = customer-names ];then mac_ok "$id" || exit 1;else slot_id "$id" && grep -q "^$id|" "$d/slots" || exit 1;fi
+   [ -z "$label" ] || valid "$label" '^([0-9a-f]{2}){1,192}$' || exit 1
+   [ "$(db "SELECT instr(CAST(X'$label' AS TEXT),'|')+instr(CAST(X'$label' AS TEXT),char(10))+instr(CAST(X'$label' AS TEXT),char(13))+instr(CAST(X'$label' AS TEXT),char(0))")" = 0 ] || exit 1
+   printf "INSERT INTO %s VALUES('%s',CAST(X'%s' AS TEXT));\n" "$table" "$id" "$label" >> "$d/sql"
+  done < "$d/$member"
+ fi
+done
+if tar -tzf "$d/input.tgz" | grep -qx voucher-plans;then
+ tar -xOzf "$d/input.tgz" voucher-plans > "$d/voucher-plans"
+ [ "$(wc -l < "$d/voucher-plans")" -le 20 ] || exit 1
+ echo 'DELETE FROM voucher_plan;' >> "$d/sql"
+ while IFS='|' read -r name seconds days price;do
+  [ -n "$name" ] || continue
+  slot_id "$name" && uint "$seconds" 2592000 || exit 1
+  for spec in "$days:3650" "$price:10000000";do n=${spec%:*};[ "$n" = 0 ] || uint "$n" "${spec#*:}" || exit 1;done
+  printf "INSERT INTO voucher_plan VALUES('%s',%s,%s,%s);\n" "$name" "$seconds" "$days" "$price" >> "$d/sql"
+ done < "$d/voucher-plans"
+fi
 if tar -tzf "$d/input.tgz" | grep -qx portal.json;then
  tar -xOzf "$d/input.tgz" portal.json > "$d/portal.json"
  sh "$BP_HOME/save-theme" < "$d/portal.json"

@@ -1,5 +1,6 @@
 const byId = id => document.getElementById(id);
 const preview = location.pathname.endsWith('/preview.html');
+let offers=new Map(),defaultOffer=[600,100];
 let remaining = 0, paused = false, anchor = performance.now();
 let opening = false, activeWindow = sessionStorage.getItem('blaze-purchase')||'', creditedPulses = 0, closing = false;
 
@@ -70,20 +71,29 @@ function renderStatus(session, rate, slots) {
   byId('state').textContent = paused ? 'Paused' : remaining ? 'Connected' : 'Disconnected';
   byId('pause').disabled = !remaining || paused;
   byId('resume').disabled = !paused;
-  const [seconds, cents] = rate.split('|').map(Number);
+  defaultOffer=rate.split('|').map(Number);
+  const [seconds, cents] = defaultOffer;
   const price = '₱'+(cents/100).toFixed(2);
   const duration = seconds%60 ? seconds+' seconds' : (seconds/60)+' minutes';
   byId('rate').textContent = price+' · '+duration;
   byId('rate-detail').textContent = price+' buys '+duration+'. Insert multiple coins, then tap Done.';
   const select = byId('slot'), last = select.value;
-  select.replaceChildren(...slots.filter(Boolean).map(id => new Option(id,id)));
+  select.replaceChildren(...slots.filter(Boolean).map(id => new Option(offers.get(id)?.[0]||id,id)));
   if (slots.includes(last)) select.value = last;
+  select.disabled=Boolean(activeWindow)||opening;renderOffer();
   byId('open').disabled = opening || Boolean(activeWindow) || !select.value;
   byId('open').textContent = slots.length ? 'Open coin slot' : 'Coin slot offline';
 }
+function renderOffer(){
+ const row=offers.get(byId('slot').value),[seconds,cents]=row?row.slice(1).map(Number):defaultOffer;
+ const price='₱'+(cents/100).toFixed(2),duration=seconds%60?seconds+' seconds':seconds/60+' minutes';
+ byId('rate').textContent=price+' · '+duration;byId('rate-detail').textContent=(row?row[0]+': ':'')+price+' buys '+duration+'. Insert multiple coins, then tap Done.';
+}
+byId('slot').addEventListener('change',renderOffer);
 async function refresh() {
   try {
     const [session,rate,...slots] = (await call('status')).split('\n');
+    offers=new Map((await call('offers')).split('\n').filter(Boolean).map(line=>{const [id,...values]=line.split('|');return [id,values];}));
     renderStatus(session,rate,slots);
     if (activeWindow && !opening) {
       const token=activeWindow;

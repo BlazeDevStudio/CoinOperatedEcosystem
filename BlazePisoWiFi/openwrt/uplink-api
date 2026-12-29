@@ -17,7 +17,7 @@ auth=${HTTP_AUTHORIZATION:-}
 case "$auth" in 'Basic '*) ;; *) challenge;; esac
 valid "${auth#Basic }" '^[A-Za-z0-9+/=]{1,255}$' || challenge
 case "$REQUEST_METHOD" in
- GET) [ "${QUERY_STRING:-}" = login ] || deny;body=theme;;
+ GET) [ "${QUERY_STRING:-}" = login ] || deny;body=whoami;;
  POST) [ "${CONTENT_TYPE:-}" = application/vnd.blazepiso.command ] && read_post 196608 || deny;;
  *) deny;;
 esac

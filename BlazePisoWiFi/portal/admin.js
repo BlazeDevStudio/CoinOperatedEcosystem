@@ -8,7 +8,8 @@ const token=location.hash.slice(1);
 if(/^[0-9a-f]{64}$/.test(token)){sessionStorage.setItem('blaze-admin',token);history.replaceState({},'',location.pathname)}
 function selectPage(){
  const id=location.hash.slice(1),current=document.querySelectorAll('article');
- const show=[...current].some(x=>x.id===id)?id:'overview';
+ const permitted=!document.body.dataset.role||document.body.dataset.role==='admin'||['overview','sessions','reports','logs'].includes(id);
+ const show=permitted&&[...current].some(x=>x.id===id)?id:'overview';
  current.forEach(x=>x.hidden=x.id!==show);
  document.querySelectorAll('nav a').forEach(a=>{if(a.hash==='#'+show)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current')});
  el('result').textContent='';

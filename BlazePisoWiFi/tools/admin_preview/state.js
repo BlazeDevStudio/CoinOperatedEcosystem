@@ -10,7 +10,7 @@ function fresh(){
  sessions:[{mac:demoMac,ip:'12.6.20.21',end:0,held:0},{mac:'02:00:00:00:00:32',ip:'12.6.20.32',end:now+1340000,held:0},{mac:'02:00:00:00:00:45',ip:'12.6.20.45',end:0,held:720}],vouchers:{},band:[0,0]};
 }
 let station=getSaved(stateKey,null)||fresh();
-let actor='admin', users=new Map([['admin','review123']]);
+let actor='admin', users=new Map([['admin','review123']]);station.roles={};
 let coinWindow=getSaved('blaze-review-purchase',null), sequence=Date.now();
 const remember=()=>{persist(stateKey,station);persist('blaze-review-purchase',coinWindow);};
 const left=s=>s.held||Math.max(0,Math.ceil((s.end-Date.now())/1000));
@@ -21,9 +21,13 @@ function credit(n){const s=customer();if(s.held)s.held+=n;else s.end=Math.max(s.
 function changeAccount(body){
  const [a,current,old,name,pass]=body.split('\n');
  if(a==='accounts')return [actor,...users.keys()].join('\n');
+ if(a==='accounts roles')return [...users.keys()].map(name=>name+'|'+(station.roles?.[name]||'admin')).join('\n');
  demand(users.get(actor)===current,'Enter your current demo password.');
  demand(/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,31}$/.test(name),'Choose a valid demo username.');
- if(a==='accounts remove'){demand(old!==actor,'You are currently using this account.');demand(users.delete(old),'Account unavailable.');return 'Removed';}
+ station.roles??={};
+ if(a==='accounts role'){demand(users.has(old)&&old===name&&old!==actor,'Choose another existing account. Your own administrator role is preserved.');demand(['admin','operator','viewer'].includes(pass),'Invalid role');station.roles[old]=pass;return 'Account role updated.';}
+ if(a==='accounts edit'&&old!==name)demand(!station.roles[old]||station.roles[old]==='admin','Restore administrator role before renaming.');
+ if(a==='accounts remove'){delete station.roles[old];demand(old!==actor,'You are currently using this account.');demand(users.delete(old),'Account unavailable.');return 'Removed';}
  demand(a==='accounts add'||users.has(old),'Account unavailable.');
  demand((a==='accounts edit'&&name===old)||!users.has(name),'That username is already in use.');
  demand((!pass&&a==='accounts edit')||(pass.length>=8&&pass.length<=128),'Use 8–128 characters.');
@@ -31,13 +35,44 @@ function changeAccount(body){
  users.set(name,value);return 'Saved';
 }
 async function mockAdmin(body){
+ const operation=body.split(/[ \n]/)[0],role=station.roles?.[actor]||'admin';
+ const reads=['whoami','summary','overview','appearance-get','coin-policy-get','chart','periods','history','daily','report-range','slot-details','collection-log','adjustment-log','customer-labels','controller-labels','voucher-ledger','vouchers','voucher-plans'];
+ const writes=['session-manage','customer-label-save','voucher','voucher-batch','voucher-policy-save','voucher-plan-issue'];
+ demand(role==='admin'||reads.includes(operation)||(role==='operator'&&writes.includes(operation)),'This account does not have permission for that operation.');
+
  if(body.startsWith('themes-')){station.themes??={};const [head,...rest]=body.split('\n'),[op,name]=head.split(' ');if(op==='themes-list')return Object.keys(station.themes).join('\n');if(!/^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$/.test(name||''))throw Error('Invalid theme name');if(op==='themes-load'){if(!Object.hasOwn(station.themes,name))throw Error('Theme unavailable');return JSON.stringify(station.themes[name]);}if(op==='themes-delete'){delete station.themes[name];remember();return 'Saved theme deleted.';}if(op==='themes-save'){if(!Object.hasOwn(station.themes,name)&&Object.keys(station.themes).length>=3)throw Error('Keep up to three themes.');const draft=JSON.parse(rest.join('\n'));const all={...station.themes,[name]:draft};if(new TextEncoder().encode(JSON.stringify(all)).length>393216)throw Error('Theme library limit is 384 KiB.');station.themes=all;remember();return 'Theme saved. Publish separately.';}}
 
  if(body.startsWith('net-'))return mockNetwork(body);
  const [op,a,b]=body.split(' ');
  if(body==='accounts'||body.startsWith('accounts '))return changeAccount(body);
  switch(op){
- case 'system-get':return [...(station.system||['Blaze-Demo','PST-8','1']),new Date().toLocaleString(),'Offline preview lab.12'].join('\n');
+ case 'voucher-plans':return Object.entries(station.plans||{}).map(([name,v])=>[name,...v].join('|')).join('\n');
+ case 'voucher-plan-save':case 'voucher-plan-delete':case 'voucher-plan-issue':{
+  demand(/^[A-Za-z0-9_-]{1,32}$/.test(a)&&!Object.hasOwn(Object.prototype,a),'Invalid template name');station.plans??={};
+  if(op==='voucher-plan-delete'){delete station.plans[a];break;}
+  if(op==='voucher-plan-save'){demand(Object.keys(station.plans).length<20||Object.hasOwn(station.plans,a),'Keep up to twenty templates.');station.plans[a]=[num(b,1,2592000),num(body.split(' ')[3],0,3650),num(body.split(' ')[4],0,10000000)];break;}
+  demand(Object.hasOwn(station.plans,a),'Choose an existing voucher template.');const [seconds,days,cents]=station.plans[a];
+  const batch=await mockAdmin('voucher-batch '+seconds+' '+num(b,1,100));station.voucherPolicies??={};for(const row of batch.split('\n'))station.voucherPolicies[row.split('|')[0]]={expires:days?Math.floor(Date.now()/1000)+days*86400:0,cents,revoked:false};remember();return batch;
+ }
+ case 'slot-rates':return Object.keys(station.slots).map(id=>[id,...(station.slotRates?.[id]||[station.seconds,station.cents]),station.slotRates?.[id]?1:0].join('|')).join('\n');
+ case 'slot-rate-save':case 'slot-rate-reset':demand(Object.hasOwn(station.slots,a),'Unknown controller');station.slotRates??={};if(op==='slot-rate-reset')delete station.slotRates[a];else station.slotRates[a]=[num(b,1,86400),num(body.split(' ')[3],1,100000)];break;
+ case 'whoami':return actor+'|'+role;
+ case 'customer-labels':case 'controller-labels':return Object.entries(station[op==='customer-labels'?'customerLabels':'controllerLabels']||{}).map(r=>r.join('|')).join('\n');
+ case 'customer-label-save':case 'controller-label-save':{
+  demand(op==='customer-label-save'?/^([0-9a-f]{2}:){5}[0-9a-f]{2}$/.test(a):Object.hasOwn(station.slots,a),'Invalid customer or controller.');
+  demand(/^([0-9a-f]{2}){0,192}$/.test(b||''),'Display name is too long.');
+  const label=new TextDecoder('utf-8',{fatal:true}).decode(Uint8Array.from((b||'').match(/../g)||[],v=>parseInt(v,16)));
+  demand(!/[|\n\r\0]/.test(label),'Name cannot contain line breaks or |.');
+  const key=op==='customer-label-save'?'customerLabels':'controllerLabels';station[key]??={};station[key][a]=label;break;
+ }
+ case 'voucher-ledger':return Object.entries(station.issued||{}).reverse().slice(0,500).map(([code,v])=>{const p=station.voucherPolicies?.[code]||{};return [code,v.seconds,v.status==='Used'?'Used':p.revoked?'Revoked':p.expires&&p.expires*1000<=Date.now()?'Expired':'Unused',v.used||'',p.expires||0,p.cents||0].join('|');}).join('\n');
+ case 'voucher-policy-save':{
+  demand(/^[a-f0-9]{32}$/.test(a)&&station.issued?.[a]?.status==='Unused','Only an existing unused voucher can be changed.');
+  const [,code,days,cents,revoked]=body.split(' ');demand(['0','1'].includes(revoked),'Invalid revoked flag');
+  const price=num(cents,0,10000000),deadline=days==='keep'?(station.voucherPolicies?.[code]?.expires||0):num(days,0,3650)?Math.floor(Date.now()/1000)+Number(days)*86400:0;
+  station.voucherPolicies??={};station.voucherPolicies[code]={expires:deadline,cents:price,revoked:revoked==='1'};break;
+ }
+ case 'system-get':return [...(station.system||['Blaze-Demo','PST-8','1']),new Date().toLocaleString(),'Offline preview lab.14'].join('\n');
  case 'system-save':station.system=body.split(' ').slice(1);break;
  case 'bandwidth-get':return station.band.join(' ');
  case 'appearance-get':return (station.appearance||['#087da4','#12273c','#eef4fa','comfortable']).join(' ');
@@ -46,6 +81,7 @@ async function mockAdmin(body){
  case 'coin-policy-save':station.idle=num(a,30,600);break;
  case 'session-manage':{
   const s=station.sessions.find(s=>s.mac===b);demand(s,'Choose a session.');
+  demand(b!==demoMac||!coinWindow||coinWindow.done||coinWindow.expires<=Date.now(),'Finish active coin collection before changing its time.');
   if(a==='add'){const seconds=num(body.split(' ')[3],1,2592000);if(s.held)s.held+=seconds;else s.end=Math.max(Date.now(),s.end)+seconds*1000;station.adjustments??=[];station.adjustments.push([new Date().toLocaleString(),b,seconds,actor]);}
   else if(a==='pause'){demand(!s.held&&left(s)>0,'Session is not active.');s.held=left(s);s.end=0;}
   else if(a==='resume'){demand(s.held,'Session is not paused.');s.end=Date.now()+s.held*1000;s.held=0;}
@@ -82,7 +118,7 @@ async function mockAdmin(body){
   return [['Today',day],['This week',week],['This month',new Date(day.getFullYear(),day.getMonth(),1)],['This year',new Date(day.getFullYear(),0,1)]].map(([label,start])=>{const sales=station.sales.filter(s=>s.stamp>=start);return [label,sales.length,sales.reduce((n,s)=>n+s.cents,0)].join('|');}).join('\n');
  }
  case 'vouchers':{
-  const cursor=Number(body.split(' ')[3]);const list=Object.entries(station.issued||{}).reverse();
+  const cursor=Number(body.split(' ')[3]);const list=Object.entries(station.issued||{}).reverse().map(([code,v])=>{const p=station.voucherPolicies?.[code]||{};return [code,{...v,status:v.status==='Used'?'Used':p.revoked?'Revoked':p.expires&&p.expires*1000<=Date.now()?'Expired':'Unused'}];});
   return list.filter(([code,v])=>(a==='all'||v.status.toLowerCase()===a)&&(b==='-'||code.startsWith(b))&&(!cursor||v.id<cursor)).slice(0,51).map(([code,v])=>[v.id,code,v.seconds,v.status].join('|')).join('\n');
  }
  case 'daily':{const days={};for(const s of station.sales){const date=new Date(s.stamp).toLocaleDateString();const d=days[date]||[0,0];d[0]++;d[1]+=s.cents;days[date]=d;}return Object.entries(days).map(([d,v])=>[d,...v].join('|')).join('\n');}
@@ -94,12 +130,13 @@ async function mockAdmin(body){
 }
 function guestCommand(action){
  const [op,arg]=action.split(' '),s=customer(),now=Date.now();
+ if(op==='offers')return Object.keys(station.slots).map(id=>[id,station.controllerLabels?.[id]||id,...(coinWindow?.slot===id&&!coinWindow.done&&coinWindow.expires>Date.now()?[coinWindow.seconds,coinWindow.cents]:station.slotRates?.[id]||[station.seconds,station.cents])].join('|')).join('\n');
  if(op==='identity')return s.ip+'|'+s.mac;
  if(op==='status')return [left(s)+'|'+s.held,station.seconds+'|'+station.cents,...Object.keys(station.slots)].join('\n');
  if(op==='collect'){
   demand(Object.hasOwn(station.slots,arg),'Choose a sample slot.');
   if(coinWindow?.expires>now&&!coinWindow.done)return coinWindow.id;
-  coinWindow={id:'demo'+(++sequence),slot:arg,expires:now+(station.idle||60)*1000,cents:station.cents,seconds:station.seconds,done:false,pulses:0};remember();return coinWindow.id;
+  coinWindow={id:'demo'+(++sequence),slot:arg,expires:now+(station.idle||60)*1000,cents:station.slotRates?.[arg]?.[1]||station.cents,seconds:station.slotRates?.[arg]?.[0]||station.seconds,done:false,pulses:0};remember();return coinWindow.id;
  }
  if(op==='finish'){if(coinWindow?.id===arg){coinWindow.done=true;station.ends??=[];station.ends.push([new Date().toLocaleString(),coinWindow.slot,'done']);remember();}return 'Done';}
  if(op==='collection-progress'){
@@ -111,7 +148,7 @@ function guestCommand(action){
   const n=num(arg||'1',1,255),w=coinWindow;w.pulses+=n;w.expires=now+(station.idle||60)*1000;credit(w.seconds*n);station.sales.push({slot:w.slot,stamp:now,pulses:n,cents:w.cents*n,seconds:w.seconds*n});
  }else if(op==='pause'){demand(!s.held&&left(s)>0,'No running session.');s.held=left(s);s.end=0;
  }else if(op==='resume'){demand(s.held,'No paused session.');s.end=now+s.held*1000;s.held=0;
- }else if(op==='redeem'){const code=Object.hasOwn(station.vouchers,arg)?arg:String(arg||'').toLowerCase();demand(Object.hasOwn(station.vouchers,code),'Voucher unavailable or already used.');credit(station.vouchers[code]);delete station.vouchers[code];if(station.issued?.[code])station.issued[code].status="Used";}
+ }else if(op==='redeem'){const code=Object.hasOwn(station.vouchers,arg)?arg:String(arg||'').toLowerCase();demand(Object.hasOwn(station.vouchers,code),'Voucher unavailable or already used.');const policy=station.voucherPolicies?.[code];demand(!policy?.revoked&&(!policy?.expires||policy.expires*1000>now),'Voucher unavailable or expired.');credit(station.vouchers[code]);delete station.vouchers[code];if(station.issued?.[code])Object.assign(station.issued[code],{status:"Used",used:demoMac});}
  else throw Error('Unknown demo action.');
  remember();refresh();return op==='redeem'?'Voucher applied':op==='pulse'?'Demo coin received':'Session updated';
 }

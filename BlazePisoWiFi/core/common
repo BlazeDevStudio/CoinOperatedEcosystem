@@ -36,7 +36,7 @@ new_window() (
  DELETE FROM collection WHERE slot IN ($free);
  $register
  UPDATE slot SET target=lower(hex(randomblob(16))),owner='$2',ip='$3',until_at=unixepoch()+(SELECT idle_seconds FROM coin_policy WHERE id=1),
- seconds=(SELECT seconds FROM rate), cents=(SELECT cents FROM rate) WHERE id IN ($free);
+ seconds=coalesce((SELECT seconds FROM slot_rate WHERE slot='$1'),(SELECT seconds FROM rate)), cents=coalesce((SELECT cents FROM slot_rate WHERE slot='$1'),(SELECT cents FROM rate)) WHERE id IN ($free);
  $result; COMMIT;"
 )
 note_activity() {

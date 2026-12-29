@@ -3,6 +3,10 @@ set -eu
 . /usr/lib/blazepiso/common
 d=$(mktemp -d /tmp/blazepiso-backup.XXXXXX);trap 'rm -rf "$d"' EXIT
 db 'SELECT seconds,cents FROM rate' > "$d/rate"
+db 'SELECT slot,seconds,cents FROM slot_rate ORDER BY slot' > "$d/slot-rates"
+db 'SELECT owner,lower(hex(label)) FROM customer_label ORDER BY owner' > "$d/customer-names"
+db 'SELECT slot,lower(hex(label)) FROM controller_label ORDER BY slot' > "$d/controller-names"
+db 'SELECT name,seconds,days,cents FROM voucher_plan ORDER BY name' > "$d/voucher-plans"
 db 'SELECT id,mode FROM slot ORDER BY id' > "$d/slots"
 cp -a "$BP_DATA/keys" "$d/"
 [ ! -e "$BP_DATA/bandwidth" ] || cp "$BP_DATA/bandwidth" "$d/"
@@ -12,5 +16,5 @@ for spec in "$BP_DATA"/drivers/*;do [ ! -f "$spec" ] || cp "$spec" "$d/drivers/"
 [ ! -f "$BP_DATA/portal.json" ] || cp "$BP_DATA/portal.json" "$d/"
 db 'SELECT idle_seconds FROM coin_policy WHERE id=1' > "$d/coin-idle"
 [ ! -f "$BP_DATA/admin-appearance" ] || cp "$BP_DATA/admin-appearance" "$d/"
-tar czf "$d/settings.tgz" -C "$d" rate slots keys drivers coin-idle $(test ! -f "$d/admin-appearance" || echo admin-appearance) $(test ! -e "$d/bandwidth" || echo bandwidth) $(test ! -f "$d/portal.json" || echo portal.json)
+tar czf "$d/settings.tgz" -C "$d" rate slots keys drivers coin-idle slot-rates customer-names controller-names voucher-plans $(test ! -f "$d/admin-appearance" || echo admin-appearance) $(test ! -e "$d/bandwidth" || echo bandwidth) $(test ! -f "$d/portal.json" || echo portal.json)
 openssl base64 -in "$d/settings.tgz"

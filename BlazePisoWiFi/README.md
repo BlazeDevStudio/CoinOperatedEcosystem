@@ -128,3 +128,18 @@ The router overlay was installed and verified on the target at 192.168.68.60. Th
 An earlier lab.10 binary was flashed and verified on the authorized ESP ending 66:F1:8D. Its open setup AP started automatically and its actual scan found 11 access points, including the expected router BSSID. The physical Save/restart test did not complete successfully, and its cause was not established before the hardware became unavailable. The final firmware adds inline save errors, retry handling and a saved confirmation; these were compiled and browser-tested with simulated responses. The owner will flash the final BIN and complete the physical Save/reconnect/AP-off, approval, coin input, relay, LCD and button tests. Do not treat those pending checks as passed.
 
 Run UI regression checks after building with `python tests/subvendo-setup-ui.py dist` (Playwright and Microsoft Edge required on the development PC). Wi-Fi responses in that test are simulated, including duplicate SSIDs and a storage failure. It does not flash hardware or access a router.
+
+
+## Management additions in lab.14
+
+**Accounts → Account permissions** assigns administrator, operator or viewer access to another existing account after checking your current administrator password. Permissions apply to direct API requests and both admin URLs. Operators can adjust sessions, name customers and issue/manage unused vouchers. Viewers can inspect operational reports. Restricted users cannot read keys or settings backups, change accounts, or change controller/network configuration. Existing accounts retain administrator access until explicitly assigned a role.
+
+**Sessions → Customer names** stores a MAC-linked display name and shows it in the customer picker. **Sub-vendos → Controller display names** stores the customer-facing name. **Coin rate → Rates by coin slot** overrides time and centavos per pulse for a selected controller, or returns it to the station default. The current purchase retains its opening rate across every pulse batch; a changed rate applies to the next purchase.
+
+Full edition **Sales & vouchers** has Sales reports, Create vouchers and Manage vouchers views. Voucher templates save time, face value and a redemption deadline for batches. Face value is a label and does not inflate coin sales. Deadlines specify when the code may be redeemed, not when already-redeemed time expires. Revoke only unused codes; used codes cannot be reset or credited again. Blank deadline edits preserve the current deadline; zero removes it. Printing includes unused codes matching the search in the latest-500 ledger. The paginated inventory can locate older codes.
+
+Settings backup and installer restore now include names, per-controller rates and voucher templates. They preserve existing receipts, issued codes and balances. This is a settings backup, not a full financial disaster-recovery archive. Account roles remain in the existing private account store across normal updates and service restarts.
+
+The offline admin includes the same controls with browser-local data. Use **Preview account access** to try operator and viewer restrictions. Nothing in that preview changes your hardware. Lab.14 updates the software packages and installer; router installation and ESP flashing remain paused. The controller BIN is unchanged from lab.11.
+
+For the current feature gaps, see `docs/LPB-EasyWiFi-Reconciliation.md`. Automated evidence covers packaged OpenWrt accounting/API code in an isolated VM, packaged customer JavaScript, and the interactive offline admin. Physical validation remains the owner's task.

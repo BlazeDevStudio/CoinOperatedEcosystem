@@ -1,3 +1,5 @@
+const rolePreview=document.createElement('label');rolePreview.className='mock-controls';rolePreview.textContent='Preview account access';const roleChoice=document.createElement('select');roleChoice.id='demo-role';roleChoice.setAttribute('aria-label','Preview account access');for(const role of ['admin','operator','viewer'])roleChoice.add(new Option(role,role));rolePreview.append(roleChoice);el('reset-demo').before(rolePreview);
+roleChoice.onchange=async()=>{actor=roleChoice.value==='admin'?'admin':'preview-'+roleChoice.value;if(actor!=='admin'){users.set(actor,'review123');station.roles[actor]=roleChoice.value;}await window.applyAccessRole();await refresh();};
 const notes=getSaved(notesKey,{});
 function section(){return document.querySelector('article:not([hidden])');}
 function reviewCount(){const count=Object.values(notes).filter(n=>n.trim()).length;el('notes-button').textContent=count?'Review notes ('+count+')':'Review notes';}

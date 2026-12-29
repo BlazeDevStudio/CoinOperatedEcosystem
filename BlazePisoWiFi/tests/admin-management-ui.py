@@ -15,10 +15,11 @@ with sync_playwright() as w:
  p.locator('#session-action').select_option('pause');p.locator('#session-form button').click();p.wait_for_function("station.sessions.find(s=>s.mac.endsWith('32')).held>0")
  p.locator('#session-action').select_option('resume');p.locator('#session-form button').click();p.wait_for_function("station.sessions.find(s=>s.mac.endsWith('32')).held===0")
  p.locator('nav a[href="#rates"]').click();p.locator('#coin-idle').fill('90');p.locator('#coin-policy-form button').click()
- p.locator('nav a[href="#reports"]').click();p.locator('#batch-count').fill('3');p.locator('#batch-form button').first.click();p.locator('#batch-status').filter(has_text='3 one-use').wait_for()
+ p.locator('nav a[href="#reports"]').click();p.locator('[data-report-view="issue"]').click();p.locator('#batch-count').fill('3');p.locator('#batch-form button').first.click();p.locator('#batch-status').filter(has_text='3 one-use').wait_for()
  assert len(p.locator('#batch-codes').input_value().splitlines())==3
  with p.expect_download() as download:p.locator('#batch-export').click()
  download.value.save_as(out/'Test-Voucher-Export.csv')
+ p.locator('[data-report-view="sales"]').click()
  p.locator('#range-from').fill('2020-01-01');p.locator('#range-to').fill('2099-12-31');p.locator('#range-slot').select_option('slot1');p.locator('#range-form button').first.click();p.locator('#range-total').filter(has_text='3 receipts').wait_for()
  p.screenshot(path=str(out/'Admin-Income-and-Vouchers.png'),full_page=True)
  p.locator('nav a[href="#lamp"]').click();p.locator('#lamp-id').select_option('slot1');p.locator('#lamp-on').fill('23:00');p.locator('#lamp-off').fill('05:00');p.locator('#lamp-enabled').check();p.locator('#lamp-form button').first.click();p.locator('#lamp-status').filter(has_text='Saved').wait_for()

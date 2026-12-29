@@ -1,0 +1,17 @@
+#!/bin/sh
+# Role checks are enforced before dispatch, independently of navigation visibility.
+. /usr/lib/blazepiso/common
+actor=${REMOTE_USER:-}
+role=admin
+if [ -n "$actor" ];then
+ valid "$actor" '^[A-Za-z0-9_.-]{1,32}$' || exit 1
+ [ ! -f "$BP_DATA/web/roles/$actor" ] || role=$(cat "$BP_DATA/web/roles/$actor")
+fi
+if [ "${1:-}" = identity ];then printf '%s|%s\n' "${actor:-root-tunnel}" "$role";exit;fi
+op=${1:-}
+case "$role" in admin)exit 0;;viewer|operator);;*)exit 1;;esac
+case "$op" in whoami|summary|overview|appearance-get|coin-policy-get|chart|periods|history|daily|report-range|slot-details|collection-log|adjustment-log|customer-labels|controller-labels|voucher-ledger|vouchers|voucher-plans)exit 0;;esac
+if [ "$role" = operator ];then
+ case "$op" in session-manage|customer-label-save|voucher|voucher-batch|voucher-policy-save|voucher-plan-issue)exit 0;;esac
+fi
+exit 1

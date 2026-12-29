@@ -1,0 +1,65 @@
+#!/bin/sh
+set -efu
+. /usr/lib/blazepiso/common
+op=$1;shift
+case "$op" in
+ voucher-plans|voucher-plan-save|voucher-plan-delete|voucher-plan-issue)
+  [ "$(cat "$BP_HOME/edition")" = Full ] || exit 1
+  if [ "$op" = voucher-plans ];then db 'SELECT name,seconds,days,cents FROM voucher_plan ORDER BY name';exit;fi
+  slot_id "${1:-}" || exit 1
+  name=$1
+  case "$op" in
+   voucher-plan-delete) [ "$#" = 1 ] || exit 1;db "DELETE FROM voucher_plan WHERE name='$name'";echo 'Template removed. Issued vouchers keep their terms.';;
+   voucher-plan-save)
+    [ "$#" = 4 ] && uint "$2" 2592000 || exit 1
+    for spec in "$3:3650" "$4:10000000";do n=${spec%:*};[ "$n" = 0 ] || uint "$n" "${spec#*:}" || exit 1;done
+    result=$(db "BEGIN IMMEDIATE;INSERT INTO voucher_plan SELECT '$name',$2,$3,$4 WHERE (SELECT count(*) FROM voucher_plan)<20 OR EXISTS(SELECT 1 FROM voucher_plan WHERE name='$name') ON CONFLICT(name) DO UPDATE SET seconds=excluded.seconds,days=excluded.days,cents=excluded.cents;SELECT changes();COMMIT;")
+    [ "$result" = 1 ] || { echo 'Keep up to twenty voucher templates.';exit 1; };echo 'Voucher template saved.';;
+   voucher-plan-issue)
+    [ "$#" = 2 ] && uint "$2" 100 || exit 1
+    count=$2;batch=$(random_hex);hex32 "$batch" || exit 1
+    sql="BEGIN IMMEDIATE;";n=0
+    while [ "$n" -lt "$count" ];do
+     code=$(random_hex);hex32 "$code" || exit 1
+     sql="$sql INSERT INTO voucher(code,seconds) SELECT '$code',seconds FROM voucher_plan WHERE name='$name';
+      INSERT INTO voucher_policy SELECT '$code',CASE WHEN days=0 THEN 0 ELSE unixepoch()+days*86400 END,cents,0 FROM voucher_plan WHERE name='$name';
+      INSERT INTO voucher_issue SELECT '$code',unixepoch(),'$batch' FROM voucher_plan WHERE name='$name';"
+     n=$((n+1))
+    done
+    rows=$(db "$sql COMMIT;SELECT v.code,v.seconds,datetime(i.stamp,'unixepoch','localtime') FROM voucher v JOIN voucher_issue i ON i.code=v.code WHERE i.batch='$batch'")
+    [ -n "$rows" ] || { echo 'Choose an existing voucher template.';exit 1; };printf '%s\n' "$rows";;
+  esac;;
+ slot-rates)db 'SELECT s.id,coalesce(r.seconds,d.seconds),coalesce(r.cents,d.cents),CASE WHEN r.slot IS NULL THEN 0 ELSE 1 END FROM slot s CROSS JOIN rate d LEFT JOIN slot_rate r ON r.slot=s.id ORDER BY s.id';;
+ slot-rate-reset|slot-rate-save)
+  slot_id "${1:-}" && [ "$(db "SELECT count(*) FROM slot WHERE id='$1'")" = 1 ] || exit 1
+  if [ "$op" = slot-rate-reset ];then [ "$#" = 1 ] || exit 1;db "DELETE FROM slot_rate WHERE slot='$1'"
+  else [ "$#" = 3 ] && uint "$2" 86400 && uint "$3" 100000 || exit 1
+   db "INSERT INTO slot_rate VALUES('$1',$2,$3) ON CONFLICT(slot) DO UPDATE SET seconds=excluded.seconds,cents=excluded.cents;"
+  fi
+  echo 'Controller rate saved. Ongoing purchases retain their opening rate.';;
+ customer-labels)db 'SELECT owner,label FROM customer_label ORDER BY label';;
+ controller-labels)db 'SELECT slot,label FROM controller_label ORDER BY label';;
+ customer-label-save|controller-label-save)
+  [ "$#" = 2 ] || exit 1
+  id=$1;label=$2
+  # UTF-8 text is passed as hexadecimal, then decoded only inside SQLite.
+  [ -z "$label" ] || valid "$label" '^([0-9a-f]{2}){1,192}$' || exit 1
+  [ "$(db "SELECT instr(CAST(X'$label' AS TEXT),'|')+instr(CAST(X'$label' AS TEXT),char(10))+instr(CAST(X'$label' AS TEXT),char(13))+instr(CAST(X'$label' AS TEXT),char(0))")" = 0 ] || exit 1
+  if [ "$op" = customer-label-save ];then mac_ok "$id" || exit 1;table=customer_label;col=owner
+  else slot_id "$id" && [ "$(db "SELECT count(*) FROM slot WHERE id='$id'")" = 1 ] || exit 1;table=controller_label;col=slot;fi
+  db "INSERT INTO $table($col,label) VALUES('$id',CAST(X'$label' AS TEXT)) ON CONFLICT($col) DO UPDATE SET label=excluded.label;"
+  echo 'Display name saved.';;
+ voucher-ledger)
+  [ "$(cat "$BP_HOME/edition")" = Full ] || exit 1
+  db "SELECT v.code,v.seconds,CASE WHEN v.used IS NOT NULL THEN 'Used' WHEN p.revoked=1 THEN 'Revoked' WHEN p.expires>0 AND p.expires<=unixepoch() THEN 'Expired' ELSE 'Unused' END,coalesce(v.used,''),coalesce(p.expires,0),coalesce(p.face_cents,0) FROM voucher v LEFT JOIN voucher_policy p ON p.code=v.code ORDER BY v.rowid DESC LIMIT 500";;
+ voucher-policy-save)
+  [ "$(cat "$BP_HOME/edition")" = Full ] && [ "$#" = 4 ] && hex32 "$1" || exit 1
+  code=$1;days=$2;cents=$3;revoked=$4
+  keep=0;[ "$days" != keep ] || { keep=1;days=0; }
+  for spec in "$days:3650" "$cents:10000000";do n=${spec%:*};[ "$n" = 0 ] || uint "$n" "${spec#*:}" || exit 1;done
+  case "$revoked" in 0|1);;*)exit 1;;esac
+  result=$(db "BEGIN IMMEDIATE;INSERT INTO voucher_policy(code,expires,face_cents,revoked) SELECT code,CASE WHEN $keep=1 THEN coalesce((SELECT expires FROM voucher_policy WHERE code='$code'),0) WHEN $days=0 THEN 0 ELSE unixepoch()+$days*86400 END,$cents,$revoked FROM voucher WHERE code='$code' AND used IS NULL ON CONFLICT(code) DO UPDATE SET expires=excluded.expires,face_cents=excluded.face_cents,revoked=excluded.revoked;SELECT changes();COMMIT;")
+  [ "$result" = 1 ] || { echo 'Only an existing unused voucher can be changed.';exit 1; }
+  echo 'Voucher policy saved. Face value is descriptive and does not change coin sales.';;
+ *)exit 1;;
+esac

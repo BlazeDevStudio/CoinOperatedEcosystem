@@ -35,17 +35,29 @@ fi
 IFS= read -r action || deny
 lock_web
 actor=$REMOTE_USER
+sh "$BP_HOME/access-policy" accounts || deny 'Administrator permission required'
 actor_hash=$(lookup "$actor");hash_ok "$actor_hash" || deny
 if [ "$action" = accounts ];then
  reply "$(printf '%s\n' "$actor";awk -F: '$1=="/admin"{print $2}' "$realm")"
 fi
-case "$action" in 'accounts add'|'accounts edit'|'accounts remove') ;; *) deny;; esac
+if [ "$action" = 'accounts roles' ];then
+ reply "$(awk -F: '$1=="/admin"{print $2}' "$realm" | while IFS= read -r user;do role=admin;[ ! -f "$base/roles/$user" ] || role=$(cat "$base/roles/$user");printf '%s|%s\n' "$user" "$role";done)"
+fi
+case "$action" in 'accounts add'|'accounts edit'|'accounts remove'|'accounts role') ;; *) deny;; esac
 IFS= read -r current && IFS= read -r old && IFS= read -r name && IFS= read -r password && IFS= read -r end && [ "$end" = end ] || deny
 name_ok "$old" && name_ok "$name" || deny 'Use 1–32 letters, numbers, periods, underscores or hyphens for the username'
 salt=${actor_hash#\$6\$};salt=${salt%%\$*}
 actual=$(printf '%s\n' "$current" | openssl passwd -6 -salt "$salt" -stdin) || deny
 [ "$actual" = "$actor_hash" ] || deny 'Current password was not accepted'
 previous=$(lookup "$old");existing=$(lookup "$name")
+mkdir -p "$base/roles"
+if [ "$action" = 'accounts role' ];then
+ [ -n "$previous" ] && [ "$old" = "$name" ] && [ "$old" != "$actor" ] || deny 'Choose another existing account. Your own administrator role is preserved.'
+ case "$password" in admin|operator|viewer);;*)deny 'Invalid role';;esac
+ [ "$password" != admin ] || { rm -f "$base/roles/$old";reply 'Account role updated.'; }
+ tmp=$(mktemp "$base/roles/.role.XXXXXX");printf '%s\n' "$password" > "$tmp";mv "$tmp" "$base/roles/$old";reply 'Account role updated.'
+fi
+if [ "$action" = 'accounts edit' ] && [ "$old" != "$name" ] && [ -f "$base/roles/$old" ];then deny 'Set this account to administrator and remove its role assignment before renaming, or change only its password.';fi
 case "$action" in
  'accounts add') [ -z "$existing" ] && [ "$old" = "$name" ] || deny 'Username already exists'
    [ -n "$password" ] || deny 'Enter a password';;
@@ -69,6 +81,7 @@ if [ "$action" != 'accounts remove' ];then
 fi
 [ -s "$tmp" ] || deny 'At least one administrator is required'
 mv "$tmp" "$realm"
+if [ "$action" = 'accounts remove' ];then rm -f "$base/roles/$old";fi
 if [ "$old" = admin ] && [ "$action" != 'accounts add' ];then rm -f "$base/password";fi
 # Give the CGI response time to drain, then reload only the HTTPS admin listener.
 ( exec 9>&-; sleep 1; ubus call service signal '{"name":"blazepiso","instance":"webadmin","signal":15}' ) </dev/null >/dev/null 2>&1 &
