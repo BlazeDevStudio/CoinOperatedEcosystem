@@ -1,4 +1,4 @@
-﻿Saved reference page,Lab.11 status,Implemented or existing behavior,Remaining / excluded
+﻿Saved reference page,Lab.12 status,Implemented or existing behavior,Remaining / excluded
 Blaze Systems active users.html,Expanded,Session list; add time; pause/resume; end session; operator-adjustment log,"User aliases, per-user validity, data quotas and per-user upload/download limits"
 Blaze Systems backup restore.html,Partial,Admin configuration export; installer restore; saved colors and idle timeout included,Browser restore and financial database disaster-recovery workflow
 Blaze Systems chargiung station.html,Outside PisoWiFi scope,Preserved as a reference,Charging-station product remains excluded
@@ -18,12 +18,12 @@ Blaze Systems remote monitor.html,Outside current local deployment,Existing loca
 Blaze Systems speed tests.html,Not implemented,Network diagnostics and router health,Measured internet throughput test
 Blaze Systems splash page.html,Expanded,"Separate splash HTML/CSS controls, enable, preview, auto-continue timing",Image/media upload and effect presets
 Blaze Systems time zone settings.html,Partial,Time-zone presets; existing zone preserved; NTP setting and router time,Complete IANA timezone selector
-Blaze Systems VLAN.html,Native OpenWrt / pending integration,Actual interface inventory and LuCI network link when available,Dedicated Blaze VLAN creation and port assignment UI
+Blaze Systems VLAN.html,Implemented for compatible tagged trunks,DSA tagged VLAN creation; standalone 802.1Q; guest-trunk/AP-bridge roles; existing VLAN inventory; guarded removal; review/apply/confirm/rollback,"Native VLAN/PVID editing, access-port assignment, bridge conversion and legacy swconfig setup remain in native OpenWrt"
 Blaze Systems vouchers.html,Expanded,One-use time vouchers; batches up to 100; CSV export; used/unused search,"Price templates, data vouchers, validity limits and printable ticket templates"
-Blaze Systems wan.html,Native OpenWrt / pending integration,Routes/interfaces and LuCI network link when available,Dedicated Blaze DHCP/static/PPPoE form
-Blaze Systems wifi settings (only applicable if board used has built in wifi.internal ap.otherwise traffic pisowifi via vlan or lan config.external AP.html,Native OpenWrt / pending integration,Actual interface inventory and LuCI network link when available,Dedicated Blaze VLAN creation and port assignment UI
+Blaze Systems wan.html,Implemented,"Detected upstream DHCP/static IPv4/PPPoE; DNS, metric, MTU; private credentials; timed rollback; offline workflow","ISP-side PPPoE and live target WAN acceptance by owner; multi-WAN, device reassignment and IPv6 editing remain native"
+Blaze Systems wifi settings (only applicable if board used has built in wifi.internal ap.otherwise traffic pisowifi via vlan or lan config.external AP.html,Implemented for AP profiles,"Create/edit SSID; radio/network/VLAN binding; Open/WPA2; password, enabled, hidden, isolation; radio channel/power; rollback","Country/width, WPA3/enterprise, mesh and Wi-Fi-as-WAN remain native; physical client test by owner"
 Blaze Systems.html,Existing,Authenticated admin login and Accounts management,Reference login-page presentation
 Blaze Systemsnight lamp.html,Expanded,Per-controller daily on/off schedule including midnight; manual on/off; configurable pin and polarity,Physical lamp test by owner
 index.htm,Outside PisoWiFi scope,Preserved as a reference,Charging-station product remains excluded
 Sub Vendo - Blaze Systems.html,Expanded,Open setup AP; Wi-Fi scan by MAC; server approval; configurable pins; status/sales; lamp schedule,Friendly controller names and controller-to-VLAN assignment
-wifi.htm,Native OpenWrt / pending integration,"Detected radio, SSID, MAC and channel information; native network link",Dedicated Blaze radio/SSID/password/channel editor
+wifi.htm,Implemented for AP profiles,"Create/edit SSID; radio/network/VLAN binding; Open/WPA2; password, enabled, hidden, isolation; radio channel/power; rollback","Country/width, WPA3/enterprise, mesh and Wi-Fi-as-WAN remain native; physical client test by owner"

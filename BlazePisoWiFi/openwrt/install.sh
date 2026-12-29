@@ -8,6 +8,7 @@ case "$edition" in Lite|Full);; *) exit 1;;esac
 command -v fw4 >/dev/null && command -v nft >/dev/null || { echo 'Requires firewall4 and nftables'; exit 1; }
 for key in flow_offloading flow_offloading_hw;do [ "$(uci -q get firewall.@defaults[0].$key || echo 0)" = 0 ] || { echo 'Guest accounting requires routed traffic without flow offload'; exit 1; };done
 for path in etc/config/network etc/config/firewall etc/config/dhcp;do [ -f "/$path" ] || exit 1;done
+[ ! -d /etc/blazepiso/network-change ] || { echo "Confirm or restore the pending network change before installation.";exit 1; }
 state=/etc/blazepiso
 lib=/usr/lib/blazepiso
 staged=/usr/lib/blazepiso.next
@@ -68,7 +69,7 @@ chmod 755 "$staged/gate" "$staged/driver" "$staged"/*/cgi-bin/*
 chmod -R a+rX "$staged/customer" "$staged/admin" "$staged/controller"
 mkdir -p "$staged/secure/admin" "$staged/secure/cgi-bin"
 for file in index.html base.css customer.js customer.css;do ln "$staged/customer/$file" "$staged/secure/$file";done
-for file in admin.js station.css designer.js slots.js accounts.js remote.js management.js;do ln "$staged/admin/$file" "$staged/secure/$file";done
+for file in admin.js station.css designer.js slots.js accounts.js remote.js management.js network.js;do ln "$staged/admin/$file" "$staged/secure/$file";done
 for area in secure admin;do
  ln "$staged/customer/index.html" "$staged/$area/preview.html"
  ln "$staged/default-theme.json" "$staged/$area/default-theme.json"
@@ -83,7 +84,7 @@ ln "$staged/customer/cgi-bin/api" "$staged/secure/cgi-bin/api"
 ln "$staged/admin/cgi-bin/manage" "$staged/secure/cgi-bin/manage"
 sed 's|href="/|href="/pisowifiadmin/|g;s|src="/|src="/pisowifiadmin/|g' "$staged/admin/index.html" > "$staged/uplink/dashboard.html"
 sed 's|href="/customer.css"|href="/pisowifiadmin/customer.css"|;s|src="/customer.js"|src="/pisowifiadmin/customer.js"|' "$staged/customer/index.html" > "$staged/uplink/preview.html"
-for file in base.css station.css admin.js designer.js slots.js accounts.js remote.js management.js customer.css customer.js default-theme.json;do ln "$staged/admin/$file" "$staged/uplink/$file";done
+for file in base.css station.css admin.js designer.js slots.js accounts.js remote.js management.js network.js customer.css customer.js default-theme.json;do ln "$staged/admin/$file" "$staged/uplink/$file";done
 chmod 755 "$staged/uplink-cgi/access";chmod -R a+rX "$staged/uplink" "$staged/uplink-cgi"
 sh "$staged/apply-schema" "$state/ledger.db" "$staged/schema.sql" >/dev/null
 [ -s "$state/admin.key" ] || openssl rand -hex 32 > "$state/admin.key"
@@ -174,6 +175,9 @@ fi
 /etc/init.d/blazepiso restart
 for i in 1 2 3 4 5 6 7 8;do
  if sh "$lib/check-web";then
+  cp "$lib/network-recover" /etc/init.d/blazepiso-netrecover;chmod 755 /etc/init.d/blazepiso-netrecover
+  /etc/init.d/blazepiso-netrecover enable
+
   if ! sh "$lib/local-admin";then echo 'Local management URL unavailable on this web server';fi
   rm -rf "$prior";echo "Verified $edition portal, admin and firewall";exit 0
  fi

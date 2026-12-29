@@ -1,4 +1,17 @@
-# Blaze PisoWiFi 0.7.0-lab.11
+# Blaze PisoWiFi 0.7.0-lab.12
+
+## Lab.12 network administration
+
+**WAN / Internet**, **Wi-Fi access points**, and **VLANs & external APs** are functional in both editions. They use native UCI with a review step, a 120-second confirmation window, timed rollback and boot recovery. The offline preview implements the same editing and confirmation workflow with simulated networks.
+
+- WAN: detected upstream selection, DHCP/static IPv4/PPPoE, DNS, metric and MTU. PPPoE requires its OpenWrt packages. Saved passwords are not returned to the browser.
+- Wi-Fi: create/edit SSIDs, select radio and bridge/VLAN network, Open or WPA2/AES, password, enable, hide and client isolation. Radio enable, detected channel selection and requested transmit power are configurable.
+- VLAN: create tagged DSA bridge membership or a standalone Ethernet 802.1Q child. Extend the paid guest bridge onto a trunk or create an IP-less external-AP bridge for SSID binding. Existing native VLANs are displayed and preserved.
+- Reference AP `.50`: the open 2.4 GHz **Blaze-VLAN200-Test** SSID is bound to VLAN **200**, tagged on `wan`, `lan1`, `lan2`. Its original VLANs 1/10 and existing SSIDs/configuration were preserved. The live AP-side bridge binding was verified; client DHCP and end-to-end paid access remain owner tests.
+
+Read [network setup and recovery](docs/NETWORKING.md) for supported topologies, exact owner test steps, and removal of only the reference AP test. Native VLAN/PVID edits, legacy-switch conversion, radio country/width, WPA3/enterprise and multi-WAN policies remain outside these forms. Other ROS comparison gaps remain listed in `docs/reference-admin-coverage.csv`.
+
+This build updates the router packages and Windows installer. **The ESP8266 BIN is unchanged from lab.11; no ESP reflash is required for these admin features.** The target PisoWiFi router has not been updated in this session. The owner handles installation and physical acceptance.
 
 ## Lab.11 operator changes
 
@@ -10,7 +23,7 @@
 - **Night lamp:** per-controller local-time schedules, including schedules across midnight. Manual on/off disables that schedule until re-enabled.
 - **Activity logs:** coin collection ending reasons and administrator-added time. **Backup** downloads the private configuration archive; restore remains in the Windows installer. Admin appearance and idle timeout are included in configuration backups.
 - **Customer portal → Splash page:** separate welcome HTML/CSS, enable switch, preview and optional auto-continue timing. **Customer sounds:** optionally repeat the supplied insertion MP3 until Done or timeout. Browser audio permissions apply; no audio is bundled by this change.
-- **Network:** actual interface/radio details and a link to native OpenWrt network settings when LuCI is available on the management address. Dedicated Blaze VLAN/WAN/Wi-Fi editors are not implemented in this revision.
+- **Network:** actual interface/radio details and a link to native OpenWrt network settings when LuCI is available on the management address. The lab.12 network pages above supersede the former native-only links.
 
 All 28 saved HTML/HTM pages in the owner's Downloads/ros directory were inspected as references. `docs/reference-admin-coverage.csv` maps covered controls and remaining gaps; this release does not claim full reference parity. Charging stations, media streaming and external activation infrastructure remain outside the product scope.
 

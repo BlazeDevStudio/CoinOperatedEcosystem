@@ -1,9 +1,20 @@
 #!/bin/sh
 set -eu
 [ -f /etc/blazepiso/owned ] || { echo 'No managed installation'; exit 1; }
+sh /usr/lib/blazepiso/network-settings recover
+/etc/init.d/blazepiso-netrecover disable
+rm -f /etc/init.d/blazepiso-netrecover
 sh /usr/lib/blazepiso/local-admin disable
 /etc/init.d/blazepiso disable
 /etc/init.d/blazepiso stop
+# Remove only explicitly product-owned new profiles; preserve edited pre-existing ones.
+for section in $(uci show wireless | sed -n 's/^wireless\.\([^.=]*\)=wifi-iface$/\1/p');do
+ [ "$(uci -q get wireless.$section.blaze_owned || true)" != 1 ] || uci delete "wireless.$section"
+done
+for section in $(uci show network | sed -n 's/^network\.\(bpv[0-9][0-9]*\)=.*/\1/p');do
+ [ -n "$(uci -q get network.$section.blaze_role || true)" ] || continue
+ id=${section#bpv};uci -q delete "network.$section" || true;uci -q delete "network.bpvb$id" || true;uci -q delete "network.bpn$id" || true
+done
 for pair in wireless.bpz dhcp.bpz firewall.bpz firewall.bpz_dns firewall.bpz_dhcp firewall.bpz_web firewall.bpz_guard firewall.bpz_event firewall.bpz_paid network.bpz network.bpzdev;do uci -q delete "$pair" || true;done
 for name in network wireless dhcp firewall;do uci commit "$name";done
 ubus call network reload >/dev/null

@@ -31,10 +31,11 @@ function changeAccount(body){
  users.set(name,value);return 'Saved';
 }
 async function mockAdmin(body){
+ if(body.startsWith('net-'))return mockNetwork(body);
  const [op,a,b]=body.split(' ');
  if(body==='accounts'||body.startsWith('accounts '))return changeAccount(body);
  switch(op){
- case 'system-get':return [...(station.system||['Blaze-Demo','PST-8','1']),new Date().toLocaleString(),'Offline preview lab.11'].join('\n');
+ case 'system-get':return [...(station.system||['Blaze-Demo','PST-8','1']),new Date().toLocaleString(),'Offline preview lab.12'].join('\n');
  case 'system-save':station.system=body.split(' ').slice(1);break;
  case 'bandwidth-get':return station.band.join(' ');
  case 'appearance-get':return (station.appearance||['#087da4','#12273c','#eef4fa','comfortable']).join(' ');

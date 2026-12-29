@@ -18,7 +18,7 @@ def package(edition, out, verifier=None, portal_template=None):
         files["payload/initial-admin.hash"] = verifier
     for name in ("common","schema.sql"):
         add("payload/"+name, "core/"+name)
-    for name in ("gate","service","driver","apply-schema","remote-config","admin-operations","lamp-state","system-settings","backup","restore","bandwidth","configure-driver","accounts","web-access","set-address","check-web"):
+    for name in ("gate","service","driver","apply-schema","remote-config","admin-operations","network-settings","network-recover","lamp-state","system-settings","backup","restore","bandwidth","configure-driver","accounts","web-access","set-address","check-web"):
         add("payload/"+name,"openwrt/"+name)
     for name in ("uninstall.sh","probe.sh","install.sh"):
         add(name, "openwrt/"+name)
@@ -30,6 +30,7 @@ def package(edition, out, verifier=None, portal_template=None):
     add("payload/controller/cgi-bin/enroll","openwrt/enroll")
     add("payload/admin/remote.js","portal/remote.js")
     add("payload/admin/management.js","portal/management.js")
+    add("payload/admin/network.js","portal/network.js")
     add("payload/save-theme","openwrt/save-theme")
     add("payload/local-admin","openwrt/local-admin")
     add("payload/uplink-cgi/access","openwrt/uplink-api")
@@ -57,6 +58,7 @@ def package(edition, out, verifier=None, portal_template=None):
         html=html.replace("<!--FULL-->",'<section><h2>Reports and vouchers</h2><button data-action="daily">Daily sales</button><button data-action="history">Recent transactions</button><label>Voucher seconds<input id="duration" type="number" value="3600"></label><button data-form="voucher duration">Create voucher</button></section>' if full else '')
         html=html.replace("<!--PERCLIENT-->",'<label>Per client KiB/s<input type="number" min="0" id="clientrate" value="0"></label>' if full else "").replace(" PERCLIENTARG"," clientrate" if full else "")
         if kind=="admin":
+            html=html.replace("<!--NETWORKCONTROLS-->",(ROOT/"portal/network-controls.html").read_text(encoding="utf-8"))
             html=html.replace('<!--REPORTNAV-->','<a href="#reports">Sales &amp; vouchers</a>' if full else '')
             html=html.replace('<section><h2>Reports and vouchers</h2>','<article id="reports" hidden><h1>Sales and vouchers</h1><section>').replace('Create voucher</button></section>','Create voucher</button></section></article>')
             if full:

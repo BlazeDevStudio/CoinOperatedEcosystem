@@ -1,0 +1,3 @@
+#!/bin/sh /etc/rc.common
+START=18
+boot() { sh /usr/lib/blazepiso/network-settings recover; }

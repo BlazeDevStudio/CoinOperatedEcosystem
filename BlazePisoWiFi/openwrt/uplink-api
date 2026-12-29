@@ -18,7 +18,7 @@ case "$auth" in 'Basic '*) ;; *) challenge;; esac
 valid "${auth#Basic }" '^[A-Za-z0-9+/=]{1,255}$' || challenge
 case "$REQUEST_METHOD" in
  GET) [ "${QUERY_STRING:-}" = login ] || deny;body=theme;;
- POST) [ "${CONTENT_TYPE:-}" = application/vnd.blazepiso.command ] && read_post 98304 || deny;;
+ POST) [ "${CONTENT_TYPE:-}" = application/vnd.blazepiso.command ] && read_post 196608 || deny;;
  *) deny;;
 esac
 guest_ip=$(uci -q get network.bpz.ipaddr)
