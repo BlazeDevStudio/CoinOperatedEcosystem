@@ -22,6 +22,7 @@ new_window() (
  exec 8>"$BP_DATA/slot-config.lock"; flock -x 8 || return 1
  [ ! -d /tmp/blazepiso-system-action ] || return 1
  slot_id "$1" && mac_ok "$2" && ip_ok "$3" || return 1
+ sh "$BP_HOME/session-policy" check "$2" >/dev/null || return 1
  token=$(random_hex); hex32 "$token" || return 1
  # The browser holds the purchase ID. Each authenticated controller batch gets
  # a separate one-use ticket whose client and rate survive closure and reassignment.

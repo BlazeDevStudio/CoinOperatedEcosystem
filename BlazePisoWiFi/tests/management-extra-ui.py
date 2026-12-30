@@ -23,9 +23,10 @@ with sync_playwright() as w:
  assert p.evaluate('station.sales.at(-1).seconds')==450
  p.evaluate("() => guestCommand('finish '+coinWindow.id)")
  p.locator('nav a[href="#customer"]').click()
- frame=p.frame_locator('#guest-demo');frame.locator('#insert').click();frame.locator('#slot').select_option('slot1')
- frame.locator('#rate').filter(has_text='2 minutes').wait_for()
+ frame=p.frame_locator('#guest-demo');frame.locator('#lpb-portal [data-target="#multicoinslot"]').click();frame.locator('#lpb-portal [data-target="#zxcv"]').click();frame.locator('#lpb-portal .insert_coin_button[value="zxcv"]').click()
+ frame.locator('#rate').filter(has_text='2 minutes').wait_for(state='attached')
  assert 'Downstairs' in frame.locator('#slot').inner_text()
+ frame.locator('#done').click()
  p.locator('nav a[href="#reports"]').click()
  p.locator('[data-report-view="issue"]').click()
  p.locator('#plan-name').fill('Weekend');p.locator('#plan-minutes').fill('60');p.locator('#plan-days').fill('7');p.locator('#plan-price').fill('500')

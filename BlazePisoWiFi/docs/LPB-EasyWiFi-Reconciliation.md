@@ -1,4 +1,4 @@
-# LPB / EasyWiFi reference reconciliation — lab.15
+# LPB / EasyWiFi reference reconciliation — lab.16
 
 Reference: owner-provided Blaze-admin-offline.html, LPB-admin-offline-WIP.html, Blaze-portal-editor.js and README in Blaze-LPB-Draft-2026-12-28. The bundled Blaze source retains the older editor; the current lab.12 network work was preserved. The README identifies browser-only CRUD and incomplete screens; those were not treated as working router features.
 
@@ -8,7 +8,7 @@ This is a feature-level reconciliation of the supplied recreation, not a claim o
 | --- | --- | --- |
 | Home / dashboard | Existing | Live sessions, sales, controller counts and seven-day chart. |
 | My Profile / Guest Account | Partial | Administrator, operator and viewer roles now have server-enforced access rules and a shared guest/WAN login. Personal profile fields remain. |
-| Active User | Partial | Time adjustments, pause/resume/revoke and persisted customer names work. Data quotas, session validity and per-user directional speed remain. |
+| Active User | Partial | Time adjustments, pause/resume/revoke and persisted customer names work. Lab.16 adds absolute session validity, combined data quotas and separate upload/download caps, with kernel enforcement and preview simulation. Automatic policy assignment from voucher/coin plans remains. |
 | Express Voucher | Partial | Reusable templates, batch creation, face-value labels, redemption deadlines, revocation, status filters and ticket printing now work. Data quotas and validity after first redemption remain. |
 | Coin Settings / Bonuses | Partial | Station rates, per-controller overrides and inactivity renewal work. Opening rates are retained across rapid pulse batches. Lab.15 adds versioned purchase bonus tiers and a separate bonus history. Bonus-driven validity changes remain. |
 | Sub Vendo | Partial | Binding, configurable pins/LCD, health, lamps, friendly names and per-controller rates work. Per-vendo VLAN assignment remains separate from the existing SSID/VLAN network settings. |
@@ -42,7 +42,7 @@ The customer portal shows friendly controller names and the selected controller'
 
 Sales reports, voucher creation and voucher management have separate view buttons. The voucher inventory pages through old codes; the detailed lifecycle/print view loads the latest 500. Printing includes only unused rows matching the search. The interface is checked at phone and desktop widths. All changes are local build changes: router installation, ESP flashing and physical testing remain paused.
 
-This remains a partial reconciliation, not full LPB/EasyWiFi feature parity. Outstanding backend work includes data quotas, session validity, per-user directional shaping, domain access rules, MAC transfer, full timezone choices, dashboard software update and hardware shutdown. These are not shown as functioning controls.
+This remains a partial reconciliation, not full LPB/EasyWiFi feature parity. Outstanding backend work at lab.14 included data quotas, session validity, per-user directional shaping, domain access rules, MAC transfer, full timezone choices, dashboard software update and hardware shutdown. These are not shown as functioning controls.
 
 
 ## Lab.15 implementation and recheck
@@ -54,3 +54,18 @@ Browser restore accepts a private settings TGZ up to 128 KiB. It validates befor
 System settings now sends real service-restart and router-reboot requests, with typed hostname confirmation, an active-purchase guard and a pending-network-change guard. Requests are recorded with the acting account. Detached native workers allow the response to arrive before the listener stops. Preview actions are explicitly simulated. The native command dispatch is verified with VM fixtures; no physical reboot is claimed. Hardware power-off and dashboard software updates remain unimplemented.
 
 The supplied installation log reports successful portal/admin/ledger/firewall verification. Disabled blaze_wired_admin warnings indicate a disabled rule, which is preserved. A redundant restart after the installer's explicit stop can request deletion of an absent service. The normal install path now uses start, and selecting the already-current controller mapping does not re-register services or erase its health timestamp. Physical confirmation of these log changes remains paused.
+
+
+## Lab.16 implementation and recheck
+
+The supplied PORTAL DESIGN archive contains 14 HTML/CSS pairs. They are now interpreted as LPB presentation templates, rather than reduced to a reconstructed Blaze card. HTML/CSS paste and file import work in the same real/preview renderer. The adapter handles the supplied conditionals, loops and variables; it retains source colors, layout and labels, and binds their IDs/classes to Blaze guest operations. Live status, selected-slot price, multiple-coin purchase, explicit Done, pause/resume, rates and voucher redemption are tested across all 14 pairs. HTML/CSS limits increased to 64/32 KiB within the existing 192 KiB design limit. Existing designs are retained on upgrade.
+
+This is compatibility with the supplied template contract, not execution of arbitrary LPB JavaScript. Missing header/footer includes are replaced locally. External fonts, missing custom images and unsupported directives/controls appear in designer diagnostics. Custom logo and sound configuration use existing Blaze uploads. Charging, paid-media and Android app controls remain outside product scope. Other LPB templates can use the same recognized contract; universal pixel/function parity for unknown dependencies is not claimed.
+
+Customer policies now have actual backend enforcement in both editions: an absolute validity deadline independent of pause; a combined byte allowance; independent upload/download caps; explicit usage reset and an audit log. The guest portal shows remaining quota/validity and refuses new purchases when the policy is exhausted. Kernel quota reservations are committed before traffic is permitted. Normal restarts reuse counters; lost kernel state conservatively charges at most one unused 4 MiB reservation. Policy changes/pause settle actual counters, and recycled addresses do not inherit stale user limit rules. Rate policing has a 64 KiB burst and is not fair-queue shaping.
+
+The offline preview supports saved policies, a traffic simulation, expiry, quota exhaustion/reset and permission checks. Isolated native tests exercise the packaged schema/scripts, nft quota counters, packet rejection, restart persistence, counter-loss behavior, validity and rate limiting. These do not substitute for physical throughput testing.
+
+Remaining gaps include voucher/coin-plan automatic validity and quota assignment, voucher-based data top-ups, fair-queue shaping, domain access rules, MAC transfer, full timezone selection, dashboard software updates and hardware shutdown. Full commercial parity is still not claimed. No router installation or ESP flashing was performed.
+
+References for the native enforcement primitives: https://wiki.nftables.org/wiki-nftables/index.php/Quotas and https://netfilter.org/projects/nftables/manpage.html. Theme source remains owner-supplied; its attribution and original HTML/CSS are retained in the private packages, not copied into the public repository.

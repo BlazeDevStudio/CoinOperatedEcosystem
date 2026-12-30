@@ -22,6 +22,7 @@ ubus call network reload >/dev/null
 /etc/init.d/firewall reload
 nft delete table inet blazepiso 2>/dev/null || true
 nft delete table inet blazepiso_bw 2>/dev/null || true
+for table in $(nft list tables | awk '$1=="table" && $2=="inet" && $3 ~ /^bp_user_[0-9a-f]+$/ {print $3}');do nft delete table inet "$table";done
 rm -rf /usr/lib/blazepiso
 rm -f /etc/init.d/blazepiso /etc/config/blazepiso /etc/blazepiso/owned
 echo 'Removed product services and guest network. Ledger, keys and pre-install backup retained in /etc/blazepiso.'

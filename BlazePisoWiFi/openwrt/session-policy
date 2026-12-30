@@ -1,0 +1,166 @@
+#!/bin/sh
+# Kernel-enforced per-customer limits. A quota reserves at most 4 MiB before
+# authorizing traffic. Lost kernel counters can never recreate an allowance.
+set -eu
+. /usr/lib/blazepiso/common
+runtime=/tmp/blazepiso-user-limits
+mkdir -p "$runtime"
+if [ "${BP_POLICY_LOCKED:-0}" != 1 ];then exec 5>"$BP_DATA/session-policy.lock";flock -x 5;fi
+table_for() { printf 'bp_user_%s' "$(printf '%s' "$1" | tr -d :)"; }
+used_now() {
+ # -j avoids nft's human-readable unit conversion. jsonfilter is native OpenWrt.
+ nft -j list quota inet "$table" allowance 2>/dev/null | jsonfilter -e '@.nftables[*].quota.used'
+}
+uint0() { valid "$1" '^(0|[1-9][0-9]{0,12})$' && [ "$1" -le "$2" ]; }
+freeze() { nft add rule inet "$table" hold drop; }
+settle() {
+ # Called with the owner/table set. Freeze before observing counters so bytes
+ # cannot cross between the observation and replacement transaction.
+ if nft list table inet "$table" >/dev/null 2>&1;then
+  freeze || return 1
+  if [ -f "$runtime/$owner" ];then
+   read -r oldrev oldip oldquota oldreserved < "$runtime/$owner"
+   if [ "$oldquota" != 0 ];then
+    observed=$(used_now);uint0 "$observed" 2199023255552 || return 1
+    [ "$observed" -le "$oldreserved" ] || observed=$oldreserved
+    db "UPDATE session_policy SET used_bytes=$observed WHERE owner='$owner' AND revision=$oldrev" >/dev/null || return 1
+   fi
+  fi
+ fi
+ rm -f "$runtime/$owner"
+}
+render() {
+ # Parameters are validated database integers and a validated guest IP/MAC.
+ cat <<NFT
+table inet $table {
+NFT
+ if [ "$quota" != 0 ];then echo " quota allowance { over $reserved bytes used $used bytes; }";fi
+ cat <<NFT
+ chain hold { }
+ chain customer {
+  jump hold
+NFT
+ [ "$upload" = 0 ] || echo "  iifname \"$iface\" limit rate over $upload kbytes/second burst 64 kbytes drop"
+ [ "$download" = 0 ] || echo "  oifname \"$iface\" limit rate over $download kbytes/second burst 64 kbytes drop"
+ [ "$quota" = 0 ] || echo '  quota name allowance drop'
+ cat <<NFT
+ }
+ chain limits {
+  type filter hook forward priority -3; policy accept;
+  iifname "$iface" ip saddr $address jump customer
+  oifname "$iface" ip daddr $address jump customer
+ }
+}
+NFT
+}
+ensure() {
+ owner=$1;address=$2;valid_until=$3;quota=$4;used=$5;upload=$6;download=$7;revision=$8
+ mac_ok "$owner" && ip_ok "$address" || return 1
+ table=$(table_for "$owner");reserved=$used
+ if [ -f "$runtime/$owner" ] && nft list table inet "$table" >/dev/null 2>&1;then
+  read -r oldrev oldip oldquota oldreserved < "$runtime/$owner"
+  if [ "$oldrev" = "$revision" ] && [ "$oldip" = "$address" ];then
+   if [ "$quota" = 0 ];then return 0;fi
+   observed=$(used_now);uint0 "$observed" 2199023255552 || return 1
+   # Preserve quota objects and bandwidth buckets across ordinary service restarts.
+   if [ "$observed" -lt "$oldreserved" ] && { [ "$oldreserved" -ge "$quota" ] || [ "$observed" -lt $((oldreserved-1048576)) ]; };then return 0;fi
+  fi
+ fi
+ settle || return 1
+ used=$(db "SELECT used_bytes FROM session_policy WHERE owner='$owner'") || return 1
+ if [ "$quota" != 0 ];then
+  reserved=$((used+4194304));[ "$reserved" -le "$quota" ] || reserved=$quota
+  [ "$reserved" -ge "$used" ] || reserved=$used
+  # Commit the upper bound before the kernel may forward this allocation.
+  db "UPDATE session_policy SET used_bytes=$reserved WHERE owner='$owner'" >/dev/null || return 1
+ fi
+ rules=$(mktemp "$runtime/rules.XXXXXX") || return 1
+ if nft list table inet "$table" >/dev/null 2>&1;then echo "delete table inet $table" > "$rules";fi
+ render >> "$rules" || return 1
+ if ! nft -c -f "$rules" || ! nft -f "$rules";then rm -f "$rules";return 1;fi
+ rm -f "$rules"
+ printf '%s %s %s %s\n' "$revision" "$address" "$quota" "$reserved" > "$runtime/$owner.new" || return 1
+ mv "$runtime/$owner.new" "$runtime/$owner" || return 1
+}
+op=${1:-};shift || true
+case "$op" in
+ sync)
+  iface=$(guest);valid "$iface" '^[a-zA-Z0-9_.-]{1,15}$' || exit 1
+  # Settle inactive users and recycled addresses before another customer's
+  # authorization is installed. A stale download rule must not limit a new MAC.
+  for statefile in "$runtime"/*;do
+   [ -f "$statefile" ] || continue;owner=${statefile##*/};mac_ok "$owner" || continue
+   address=$(db "SELECT ip FROM session WHERE owner='$owner' AND until_at>unixepoch() AND paused=0 AND NOT EXISTS(SELECT 1 FROM session_policy WHERE owner='$owner' AND valid_until>0 AND valid_until<=unixepoch())")
+   currentmac='';if [ -n "$address" ];then currentmac=$(ip neigh show "$address" dev "$iface" | awk '{for(i=1;i<NF;i++)if($i=="lladdr"){print tolower($(i+1));exit}}');fi
+   if [ -z "$address" ] || { [ -n "$currentmac" ] && [ "$currentmac" != "$owner" ]; };then
+    table=$(table_for "$owner");settle;nft delete table inet "$table" 2>/dev/null || true
+   fi
+  done
+  rows=$(db 'SELECT s.owner,s.ip,p.valid_until,p.quota_bytes,p.used_bytes,p.upload_kib,p.download_kib,p.revision FROM session_policy p JOIN session s ON s.owner=p.owner WHERE s.until_at>unixepoch() AND s.paused=0 AND (p.valid_until=0 OR p.valid_until>unixepoch())')
+  printf '%s\n' "$rows" | while IFS='|' read -r owner address deadline quota used upload download revision;do
+   [ -n "$owner" ] || continue
+   currentmac=$(ip neigh show "$address" dev "$iface" | awk '{for(i=1;i<NF;i++)if($i=="lladdr"){print tolower($(i+1));exit}}')
+   [ -z "$currentmac" ] || [ "$currentmac" = "$owner" ] || continue
+   ensure "$owner" "$address" "$deadline" "$quota" "$used" "$upload" "$download" "$revision" || exit 1
+  done
+  auth=$(db "SELECT s.ip,s.owner,min(5,s.until_at-unixepoch(),CASE WHEN coalesce(p.valid_until,0)=0 THEN 5 ELSE p.valid_until-unixepoch() END),coalesce(p.quota_bytes,0) FROM session s LEFT JOIN session_policy p ON p.owner=s.owner WHERE s.until_at>unixepoch() AND s.paused=0 AND (coalesce(p.valid_until,0)=0 OR p.valid_until>unixepoch())")
+  printf '%s\n' "$auth" | while IFS='|' read -r address owner ttl quota;do
+   [ -n "$owner" ] || continue
+   currentmac=$(ip neigh show "$address" dev "$iface" | awk '{for(i=1;i<NF;i++)if($i=="lladdr"){print tolower($(i+1));exit}}')
+   [ -z "$currentmac" ] || [ "$currentmac" = "$owner" ] || continue
+   if [ "$quota" != 0 ];then table=$(table_for "$owner");observed=$(used_now);uint0 "$observed" 2199023255552 || exit 1;[ "$observed" -lt "$quota" ] || continue;fi
+   printf '%s|%s|%s\n' "$address" "$owner" "$ttl"
+  done;;
+ list|get|check)
+  where=''
+  if [ "$op" != list ];then mac_ok "${1:-}" || exit 1;where="WHERE s.owner='$1'";fi
+  rows=$(db "SELECT s.owner,s.ip,coalesce(p.valid_until,0),coalesce(p.quota_bytes,0),coalesce(p.used_bytes,0),coalesce(p.upload_kib,0),coalesce(p.download_kib,0),coalesce(p.revision,0) FROM session s LEFT JOIN session_policy p ON p.owner=s.owner $where ORDER BY s.owner")
+  printf '%s\n' "$rows" | while IFS='|' read -r owner address deadline quota used upload download revision;do
+   [ -n "$owner" ] || continue
+   table=$(table_for "$owner")
+   state=unlimited
+   if [ "$quota" != 0 ];then
+    state=reserved
+    if [ -f "$runtime/$owner" ];then
+     read -r oldrev oldip oldquota oldreserved < "$runtime/$owner"
+     if [ "$oldrev" = "$revision" ];then observed=$(used_now || true);if uint0 "$observed" 2199023255552;then used=$observed;[ "$used" -le "$oldreserved" ] || used=$oldreserved;state=live;fi;fi
+    fi
+   fi
+   if [ "$op" = check ];then
+    [ "$deadline" = 0 ] || [ "$deadline" -gt "$(date +%s)" ] || { echo 'Session validity has ended. Contact the operator.';exit 1; }
+    [ "$quota" = 0 ] || [ "$used" -lt "$quota" ] || { echo 'Data allowance has been used. Contact the operator.';exit 1; }
+    continue
+   fi
+   printf '%s|%s|%s|%s|%s|%s|%s|%s\n' "$owner" "$address" "$deadline" "$quota" "$used" "$upload" "$download" "$state"
+  done;;
+ save|reset)
+  owner=${1:-};mac_ok "$owner" || exit 1
+  [ "$(db "SELECT count(*) FROM session WHERE owner='$owner'")" = 1 ] || { echo 'Choose an existing customer.';exit 1; }
+  [ "$(db "SELECT count(*) FROM slot WHERE owner='$owner' AND target IS NOT NULL AND until_at>=unixepoch()-8")" = 0 ] || { echo 'Finish this customer’s active coin purchase before changing limits.';exit 1; }
+  if [ "$op" = save ];then
+   [ "$#" = 5 ] || exit 1
+   deadline=$2;quota=$3;upload=$4;download=$5
+   uint0 "$deadline" 4102444800 && uint0 "$quota" 1099511627776 && uint0 "$upload" 1000000 && uint0 "$download" 1000000 || exit 1
+   [ "$deadline" = 0 ] || [ "$deadline" -gt "$(date +%s)" ] || { echo 'Choose a future validity deadline.';exit 1; }
+   # Validate required kernel primitives before saving anything.
+   iface=$(guest);valid "$iface" '^[a-zA-Z0-9_.-]{1,15}$' || exit 1
+   table=bp_policy_probe;address=192.0.2.1;reserved=1048576;used=0
+   render | nft -c -f - || { echo 'This router does not support the requested quota or bandwidth rules.';exit 1; }
+  else [ "$#" = 1 ] || exit 1;fi
+  # The gate uses the same lock; removing just this customer's paid entries
+  # prevents a temporary unmetered gap while settings are being replaced.
+  address=$(db "SELECT ip FROM session WHERE owner='$owner'")
+  nft delete element inet blazepiso paid "{ $address . $owner }" 2>/dev/null || true
+  nft delete element inet blazepiso paid_ips "{ $address }" 2>/dev/null || true
+  table=$(table_for "$owner");settle
+  if [ "$op" = save ];then
+   sql="INSERT INTO session_policy(owner,valid_until,quota_bytes,upload_kib,download_kib) VALUES('$owner',$deadline,$quota,$upload,$download) ON CONFLICT(owner) DO UPDATE SET valid_until=$deadline,quota_bytes=$quota,upload_kib=$upload,download_kib=$download,revision=revision+1;"
+  else sql="UPDATE session_policy SET used_bytes=0,revision=revision+1 WHERE owner='$owner';";fi
+  actor=${REMOTE_USER:-root-tunnel};valid "$actor" '^[A-Za-z0-9_.-]{1,32}$' || exit 1
+  db "BEGIN IMMEDIATE;$sql INSERT INTO session_policy_log(owner,action,actor,stamp) VALUES('$owner','$op','$actor',unixepoch());COMMIT;" >/dev/null
+  nft delete table inet "$table" 2>/dev/null || true
+  rm -f "$runtime/$owner"
+  echo 'Customer policy saved. The authorization loop applies it within two seconds.';;
+ log) db "SELECT datetime(stamp,'unixepoch','localtime'),owner,action,actor FROM session_policy_log ORDER BY seq DESC LIMIT 200";;
+ *)exit 1;;
+esac

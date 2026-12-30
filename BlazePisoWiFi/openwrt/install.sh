@@ -68,13 +68,13 @@ mkdir "$staged"; cp -a payload/. "$staged/"
 chmod 755 "$staged/gate" "$staged/driver" "$staged"/*/cgi-bin/*
 chmod -R a+rX "$staged/customer" "$staged/admin" "$staged/controller"
 mkdir -p "$staged/secure/admin" "$staged/secure/cgi-bin"
-for file in index.html base.css customer.js customer.css;do ln "$staged/customer/$file" "$staged/secure/$file";done
-for file in admin.js station.css designer.js slots.js accounts.js remote.js management.js network.js studio.js operations.js benefits.js;do ln "$staged/admin/$file" "$staged/secure/$file";done
+for file in index.html base.css customer.js lpb.js customer.css;do ln "$staged/customer/$file" "$staged/secure/$file";done
+for file in admin.js station.css designer.js slots.js accounts.js remote.js management.js network.js studio.js operations.js benefits.js session-policies.js;do ln "$staged/admin/$file" "$staged/secure/$file";done
 for area in secure admin;do
  ln "$staged/customer/index.html" "$staged/$area/preview.html"
  ln "$staged/default-theme.json" "$staged/$area/default-theme.json"
 done
-for file in customer.js customer.css;do ln "$staged/customer/$file" "$staged/admin/$file";done
+for file in customer.js lpb.js customer.css;do ln "$staged/customer/$file" "$staged/admin/$file";done
 if [ -f "$staged/customer/coin-insert.gif" ];then
  for area in secure admin uplink;do ln "$staged/customer/coin-insert.gif" "$staged/$area/coin-insert.gif";done
 fi
@@ -83,8 +83,8 @@ ln "$staged/admin/index.html" "$staged/secure/admin/index.html"
 ln "$staged/customer/cgi-bin/api" "$staged/secure/cgi-bin/api"
 ln "$staged/admin/cgi-bin/manage" "$staged/secure/cgi-bin/manage"
 sed 's|href="/|href="/pisowifiadmin/|g;s|src="/|src="/pisowifiadmin/|g' "$staged/admin/index.html" > "$staged/uplink/dashboard.html"
-sed 's|href="/customer.css"|href="/pisowifiadmin/customer.css"|;s|src="/customer.js"|src="/pisowifiadmin/customer.js"|' "$staged/customer/index.html" > "$staged/uplink/preview.html"
-for file in base.css station.css admin.js designer.js slots.js accounts.js remote.js management.js network.js studio.js operations.js benefits.js customer.css customer.js default-theme.json;do ln "$staged/admin/$file" "$staged/uplink/$file";done
+sed 's|href="/customer.css"|href="/pisowifiadmin/customer.css"|;s|src="/customer.js"|src="/pisowifiadmin/customer.js"|;s|src="/lpb.js"|src="/pisowifiadmin/lpb.js"|' "$staged/customer/index.html" > "$staged/uplink/preview.html"
+for file in base.css station.css admin.js designer.js slots.js accounts.js remote.js management.js network.js studio.js operations.js benefits.js session-policies.js customer.css customer.js lpb.js default-theme.json;do ln "$staged/admin/$file" "$staged/uplink/$file";done
 chmod 755 "$staged/uplink-cgi/access";chmod -R a+rX "$staged/uplink" "$staged/uplink-cgi"
 sh "$staged/apply-schema" "$state/ledger.db" "$staged/schema.sql" >/dev/null
 [ -s "$state/admin.key" ] || openssl rand -hex 32 > "$state/admin.key"

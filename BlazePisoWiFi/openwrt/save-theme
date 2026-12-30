@@ -18,7 +18,9 @@ for key in $keys;do
   brand|tagline|coin_label|buy_label|voucher_label|details_title|footer)
    [ -n "$value" ] && [ "${#value}" -le 480 ] || exit 1
    if printf '%s' "$value" | LC_ALL=C grep -q '[[:cntrl:]]';then exit 1;fi;;
-  custom_html|custom_css|splash_html|splash_css) [ "${#value}" -le 8192 ] || exit 1;;
+  custom_html) [ "${#value}" -le 65536 ] || exit 1;;
+  custom_css) [ "${#value}" -le 32768 ] || exit 1;;
+  splash_html|splash_css) [ "${#value}" -le 8192 ] || exit 1;;
   splash_seconds) [ "$value" = 0 ] || uint "$value" 60 || exit 1;;
   image_logo|image_background) [ -z "$value" ] || { [ "${#value}" -le 21870 ] && valid "$value" '^data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$'; } || exit 1;;
   sound_open|sound_credit) [ -z "$value" ] || { [ "${#value}" -le 32791 ] && valid "$value" '^data:audio/mpeg;base64,[A-Za-z0-9+/]+={0,2}$'; } || exit 1;;

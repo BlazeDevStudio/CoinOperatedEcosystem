@@ -17,6 +17,15 @@ const left=s=>s.held||Math.max(0,Math.ceil((s.end-Date.now())/1000));
 function num(x,min,max){const n=Number(x);if(!/^\d+$/.test(x)||!Number.isSafeInteger(n)||n<min||n>max)throw Error('Enter a whole number from '+min+' to '+max+'.');return n;}
 function demand(condition,message){if(!condition)throw Error(message);}
 const customer=()=>station.sessions.find(s=>s.mac===demoMac);
+function customerPolicy(owner){return station.customerPolicies?.[owner]||{deadline:0,quota:0,used:0,up:0,down:0};}
+function policyRow(s){const p=customerPolicy(s.mac);return [s.mac,s.ip,p.deadline,p.quota,p.used,p.up,p.down,'simulated'].join('|');}
+function policyEligible(owner){const p=customerPolicy(owner);demand(!p.deadline||p.deadline*1000>Date.now(),'Session validity has ended. Contact the operator.');demand(!p.quota||p.used<p.quota,'Data allowance has been used. Contact the operator.');}
+function simulateTraffic(owner,upload,download,seconds){
+ const s=station.sessions.find(s=>s.mac===owner);demand(s&&left(s)>0&&!s.held,'Customer is not authorized.');policyEligible(owner);
+ const p=customerPolicy(owner),up=num(String(upload),0,1099511627776),down=num(String(download),0,1099511627776),elapsed=num(String(seconds),1,3600);
+ const admittedUp=Math.min(up,p.up?p.up*1024*elapsed:up),admittedDown=Math.min(down,p.down?p.down*1024*elapsed:down),allowance=p.quota?Math.max(0,p.quota-p.used):Infinity;
+ const passed=Math.min(admittedUp+admittedDown,allowance);if(p.quota){p.used+=passed;remember();}return {passed,blocked:up+down-passed};
+}
 function credit(n){const s=customer();if(s.held)s.held+=n;else s.end=Math.max(s.end,Date.now())+1000*n;}
 function changeAccount(body){
  const [a,current,old,name,pass]=body.split('\n');
@@ -36,7 +45,7 @@ function changeAccount(body){
 }
 async function mockAdmin(body){
  const operation=body.split(/[ \n]/)[0],role=station.roles?.[actor]||'admin';
- const reads=['whoami','summary','overview','appearance-get','coin-policy-get','chart','periods','history','daily','report-range','slot-details','collection-log','adjustment-log','customer-labels','controller-labels','voucher-ledger','vouchers','voucher-plans','bonus-list','bonus-log'];
+ const reads=['whoami','summary','overview','appearance-get','coin-policy-get','chart','periods','history','daily','report-range','slot-details','collection-log','adjustment-log','customer-labels','controller-labels','voucher-ledger','vouchers','voucher-plans','bonus-list','bonus-log','session-policy-list','session-policy-log'];
  const writes=['session-manage','customer-label-save','voucher','voucher-batch','voucher-policy-save','voucher-plan-issue'];
  demand(role==='admin'||reads.includes(operation)||(role==='operator'&&writes.includes(operation)),'This account does not have permission for that operation.');
 
@@ -46,6 +55,14 @@ async function mockAdmin(body){
  const [op,a,b]=body.split(' ');
  if(body==='accounts'||body.startsWith('accounts '))return changeAccount(body);
  switch(op){
+ case 'session-policy-list':return station.sessions.map(policyRow).join('\n');
+ case 'session-policy-log':return (station.customerPolicyLog||[]).slice().reverse().slice(0,200).map(r=>r.join('|')).join('\n');
+ case 'session-policy-save':case 'session-policy-reset':{
+  demand(station.sessions.some(s=>s.mac===a),'Choose an existing customer.');demand(a!==demoMac||!coinWindow||coinWindow.done||coinWindow.expires<=Date.now(),'Finish this customer’s active coin purchase before changing limits.');
+  station.customerPolicies??={};const p={...customerPolicy(a)};
+  if(op==='session-policy-reset')p.used=0;else{const [,owner,deadline,quota,up,down]=body.split(' ');Object.assign(p,{deadline:num(deadline,0,4102444800),quota:num(quota,0,1099511627776),up:num(up,0,1000000),down:num(down,0,1000000)});demand(!p.deadline||p.deadline*1000>Date.now(),'Choose a future validity deadline.');}
+  station.customerPolicies[a]=p;station.customerPolicyLog??=[];station.customerPolicyLog.push([new Date().toLocaleString(),a,op==='session-policy-reset'?'reset':'save',actor]);remember();return 'Customer policy saved. Offline traffic simulation uses these limits.';
+ }
  case 'bonus-list':return (station.bonuses||[]).map(r=>r.join('|')).join('\n');
  case 'bonus-log':return (station.bonusAwards||[]).slice().reverse().slice(0,200).map(v=>[v.id,new Date(v.stamp).toLocaleString(),demoMac,v.slot,v.cents,v.seconds].join('|')).join('\n');
  case 'bonus-save':case 'bonus-delete':{
@@ -81,7 +98,7 @@ async function mockAdmin(body){
  case 'system-action':{
   demand(['restart','reboot'].includes(a)&&b===(station.system?.[0]||'Blaze-Demo'),'Type the current router name to confirm.');demand(!coinWindow||coinWindow.done||coinWindow.expires<=Date.now(),'Finish active coin purchases before restarting.');demand(!station.networkPending,'Confirm or roll back the pending network change first.');station.systemActions??=[];station.systemActions.push([new Date().toLocaleString(),a,actor,'Simulated request']);remember();return 'Simulated '+a+'. No router was contacted; balances and settings are retained.';
  }
- case 'system-get':return [...(station.system||['Blaze-Demo','PST-8','1']),new Date().toLocaleString(),'Offline preview lab.15'].join('\n');
+ case 'system-get':return [...(station.system||['Blaze-Demo','PST-8','1']),new Date().toLocaleString(),'Offline preview lab.16'].join('\n');
  case 'system-save':station.system=body.split(' ').slice(1);break;
  case 'bandwidth-get':return station.band.join(' ');
  case 'appearance-get':return (station.appearance||['#087da4','#12273c','#eef4fa','comfortable']).join(' ');
@@ -149,6 +166,8 @@ async function mockAdmin(body){
 }
 function guestCommand(action){
  const [op,arg]=action.split(' '),s=customer(),now=Date.now();
+ if(op==='session-policy')return policyRow(s);
+ if(['collect','resume','redeem'].includes(op))policyEligible(demoMac);
  if(op==='offers')return Object.keys(station.slots).map(id=>[id,station.controllerLabels?.[id]||id,...(coinWindow?.slot===id&&!coinWindow.done&&coinWindow.expires>Date.now()?[coinWindow.seconds,coinWindow.cents]:station.slotRates?.[id]||[station.seconds,station.cents])].join('|')).join('\n');
  if(op==='promotions')return (arg?(coinWindow?.id===arg?coinWindow.bonuses||[]:[]):station.bonuses||[]).map(r=>r.join('|')).join('\n');
  if(op==='identity')return s.ip+'|'+s.mac;

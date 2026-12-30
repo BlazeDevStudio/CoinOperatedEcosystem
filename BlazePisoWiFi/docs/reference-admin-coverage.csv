@@ -1,5 +1,5 @@
 ﻿Saved reference page,Lab.12 status,Implemented or existing behavior,Remaining / excluded
-Blaze Systems active users.html,Expanded,Session list; add time; pause/resume; end session; operator-adjustment log,"User aliases, per-user validity, data quotas and per-user upload/download limits"
+Blaze Systems active users.html,Expanded,Session list; names; add time; pause/resume; end session; operator-adjustment log; absolute validity; combined quota; directional caps,"Automatic voucher/coin-plan policy assignment; fair-queue shaping"
 Blaze Systems backup restore.html,Partial,Admin configuration export; installer restore; saved colors and idle timeout included,Browser restore and financial database disaster-recovery workflow
 Blaze Systems chargiung station.html,Outside PisoWiFi scope,Preserved as a reference,Charging-station product remains excluded
 Blaze Systems coin settings.html,Expanded,Coin-to-time/value rates; adjustable inactivity timeout reset by fresh coin activity,"Bonus tiers, per-vendo rate overrides, data plans and validity limits"

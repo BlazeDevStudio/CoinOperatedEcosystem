@@ -64,7 +64,7 @@
    disable('[data-form^="revoke "]');
    if(role==='viewer')disable('#session-form input,#session-form select,#session-form button,#alias-form input,#alias-form button,#voucher-policy input,#voucher-policy button,#batch-form input,#batch-form button,#plan-issue input,#plan-issue button,[data-form^="voucher "]');
   }
-  selectPage();
+  selectPage();window.dispatchEvent(new Event('blaze-role-change'));
  };
  window.applyAccessRole().catch(e=>el('result').textContent=e.message);
  window.addEventListener('hashchange',enter);enter();

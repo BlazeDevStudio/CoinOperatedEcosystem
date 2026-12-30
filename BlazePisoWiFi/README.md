@@ -1,4 +1,19 @@
-# Blaze PisoWiFi 0.7.0-lab.13
+# Blaze PisoWiFi 0.7.0-lab.16
+
+## Lab.16 LPB themes and customer limits
+
+Paste the LPB HTML and CSS in **Portal designer → HTML and CSS source**, or import the two files under **LPB theme import**. LPB template syntax is detected automatically. The supplied 15.2/15.3 Blue, Lime, Pink and Red variants retain their markup, inline styles and CSS. The packaged factory design now uses the supplied Blue source intact. Existing published designs are preserved on upgrade: select **Use factory design**, review, then **Publish** if you want the new default.
+
+The local adapter replaces the missing LPB header/footer behavior with Blaze coin collection, slot selection, remaining time, pause/resume, rates, bonuses and Full-edition voucher redemption. It does not execute legacy LPB scripts or call old LPB endpoints. The designer reports unsupported expressions, controls and missing images. Uploaded logo/background and local sound cues still work. External fonts/assets and proprietary LPB-only functions are not bundled; an unknown theme that needs them cannot be promised identical output. No licensing, paid-media, Android or charging product dependencies are introduced.
+
+**Sessions → Validity, data and speed limits** sets a selected customer's absolute deadline, combined upload/download quota and independent directional caps. Zero removes that limit. Pause does not extend validity; buying more time does not reset data usage or extend a manually set deadline. Exhausted/expired customers are prevented from opening another coin purchase or redeeming a voucher until the operator adjusts their policy. Confirmed late coin receipts remain durably credited. Limits belong to the customer MAC and are stored with the ledger, preserved by service restarts and settings restores; they are not part of a settings-only export.
+
+Quota rules reserve up to 4 MiB durably before permitting packets. Live counters survive a normal service restart. If a power failure or external ruleset reset destroys counters, unused bytes in the last reservation may be charged, up to 4 MiB. This conservative behavior prevents reboot-based allowance recovery. A normal pause or policy edit settles the actual counter first. **Reset data usage** is explicit and audited; it does not alter purchased time or sales. The quota measures IP packet bytes, including headers, in both directions. Traffic rejected by the directional limiter is not charged by the subsequent quota rule.
+
+Speed caps use native nftables byte-rate policing, with a 64 KiB burst allowance; they drop excess traffic rather than provide fair-queue scheduling. They coexist with station-wide limits. The router must support nft quota/limit expressions and native JSON output/jsonfilter; unsupported rules are refused before saving. Limited users cannot be authorized if policy synchronization fails. Inactive/recycled-address rules are removed before other customers are authorized.
+
+The offline preview persists these settings and offers **Customer test → Simulated data transfer**. It models one-second directional limits and combined allowance, not kernel burst timing. Actual kernel rules are tested in an isolated Linux VM with no external network interface. Physical router installation, ESP flashing and hardware throughput tests remain paused.
+
 
 ## Lab.13 portal studio
 
@@ -98,7 +113,7 @@ For an owner build, pass `--initial-admin-verifier PATH` with a private SHA512-c
 
 ## Portal source and sound
 
-Under **Portal designer**, open **HTML and CSS source**. Load the component layout and arrange the live controls. Use headings, sections, text and classes for your own markup. Purchase, session and voucher controls retain their original event handlers. The CSS editor styles the customer page. Open **Customer sounds** to choose MP3 cues for opening the coin window and receiving confirmed credit. Each accepts up to 24 KiB. HTML and CSS each accept 8 KiB. Publish saves all fields together. Settings backup includes them. Browser playback permissions still apply.
+Under **Portal designer**, open **HTML and CSS source**. Load the component layout and arrange the live controls. Use headings, sections, text and classes for your own markup. Purchase, session and voucher controls retain their original event handlers. The CSS editor styles the customer page. Open **Customer sounds** to choose MP3 cues for opening the coin window and receiving confirmed credit. Each accepts up to 24 KiB. Portal HTML accepts 64 KiB and CSS 32 KiB; splash HTML/CSS remain 8 KiB each. The whole design is limited to 192 KiB. Publish saves all fields together. Settings backup includes them. Browser playback permissions still apply.
 
 ## Choosing a controller
 

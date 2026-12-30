@@ -18,7 +18,7 @@ def package(edition, out, verifier=None, portal_template=None):
         files["payload/initial-admin.hash"] = verifier
     for name in ("common","schema.sql"):
         add("payload/"+name, "core/"+name)
-    for name in ("gate","service","driver","apply-schema","remote-config","admin-operations","management-extra","benefits","access-policy","network-settings","network-recover","lamp-state","system-settings","system-actions","backup","restore","restore-web","bandwidth","configure-driver","accounts","web-access","set-address","check-web"):
+    for name in ("gate","session-policy","service","driver","apply-schema","remote-config","admin-operations","management-extra","benefits","access-policy","network-settings","network-recover","lamp-state","system-settings","system-actions","backup","restore","restore-web","bandwidth","configure-driver","accounts","web-access","set-address","check-web"):
         add("payload/"+name,"openwrt/"+name)
     for name in ("uninstall.sh","probe.sh","install.sh"):
         add(name, "openwrt/"+name)
@@ -36,27 +36,31 @@ def package(edition, out, verifier=None, portal_template=None):
     add("payload/admin/studio.js","portal/studio.js")
     add("payload/admin/operations.js","portal/operations.js")
     add("payload/admin/benefits.js","portal/benefits.js")
+    add("payload/admin/session-policies.js","portal/session-policies.js")
     add("payload/local-admin","openwrt/local-admin")
     add("payload/uplink-cgi/access","openwrt/uplink-api")
     add("payload/uplink/index.html","portal/uplink-entry.html")
     add("payload/default-theme.json","portal/default-theme.json")
     add("payload/customer/cgi-bin/theme","openwrt/public-theme")
     add("payload/customer/customer.css","portal/customer.css")
+    add("payload/customer/lpb.js","portal/lpb.js")
     add("payload/admin/slots.js","portal/slots.js")
     add("payload/admin/accounts.js","portal/accounts.js")
     add("payload/admin/designer.js","portal/designer.js")
     owner_html = None
     if portal_template:
-        owner_html, css, animation = owner_portal(portal_template, (ROOT/"portal/customer.html").read_text(encoding="utf-8"))
+        owner_html, css, animation, raw_template, raw_css = owner_portal(portal_template, (ROOT/"portal/customer.html").read_text(encoding="utf-8"))
         files["payload/customer/customer.css"] = (css+"\n.blaze-splash"+(ROOT/"portal/customer.css").read_text(encoding="utf-8").split(".blaze-splash",1)[1]).encode()
         files["payload/customer/coin-insert.gif"] = animation
         defaults = json.loads(files["payload/default-theme.json"])
-        defaults.update(accent="#0000ff", accent2="#00ffff", background="#000000", text="#ffffff")
+        defaults.update(accent="#0000ff", accent2="#00ffff", background="#000000", text="#ffffff", custom_html=raw_template, custom_css=raw_css)
         files["payload/default-theme.json"] = json.dumps(defaults).encode()
     for kind in ("customer","admin"):
         add("payload/"+kind+"/base.css","portal/base.css")
         add("payload/"+kind+"/"+kind+".js","portal/"+kind+".js")
         html = owner_html if kind == "customer" and owner_html else (ROOT/("portal/"+kind+".html")).read_text(encoding="utf-8")
+        if kind=="customer":
+            html=html.replace('<script src="/customer.js">','<script src="/lpb.js"></script><script src="/customer.js">')
         html=html.replace("<!--VOUCHER-->",'<section data-part="vouchers" id="voucher-panel" class="panel" data-voucher><h2 data-theme="voucher_label">Voucher</h2><div class="row"><input id="code" aria-label="Voucher code" placeholder="Voucher code"><button id="redeem" class="action primary">Redeem</button></div><output id="voucher-msg" aria-live="polite"></output></section>' if full else '')
         html=html.replace("<!--VOUCHERNAV-->",'<a class="action" href="#voucher-panel" data-voucher data-theme="voucher_label">Voucher</a>' if full else '')
         html=html.replace("<!--FULL-->",'<section><h2>Reports and vouchers</h2><button data-action="daily">Daily sales</button><button data-action="history">Recent transactions</button><label>Voucher seconds<input id="duration" type="number" value="3600"></label><button data-form="voucher duration">Create voucher</button></section>' if full else '')

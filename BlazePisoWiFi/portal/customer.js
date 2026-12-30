@@ -7,6 +7,9 @@ let opening = false, activeWindow = sessionStorage.getItem('blaze-purchase')||''
 const layoutRoot=document.querySelector('.shell');
 const components=new Map([...layoutRoot.children].map((node,i)=>[node.dataset.part || [ "header","purchase","coin-dialog","rates","session-controls","session-message",...(byId("voucher-panel")?["vouchers"]:[]),"details","footer" ][i],node]));
 let layoutText=null, eventSounds={}, openAudio=null, creditAudio=null, loopOpen=false, currentTheme={};
+let lpb=null;
+let policySummary='',policyBlock='';
+const policyNotice=document.createElement('p');policyNotice.id='customer-policy-notice';components.get('purchase').append(policyNotice);
 const customStyle=document.createElement('style');document.head.append(customStyle);
 function applyLayout(source){
  if(source===layoutText)return;
@@ -42,7 +45,8 @@ window.addEventListener('message',event=>{if(event.origin!==location.origin || e
 
 function applyDesign(theme) {
   currentTheme=theme;loopOpen=theme.sound_loop_open==='1';
-  applyLayout(theme.custom_html||'');customStyle.textContent=theme.custom_css||'';eventSounds={open:theme.sound_open_enabled==='0'?'':theme.sound_open,credit:theme.sound_credit_enabled==='0'?'':theme.sound_credit};
+  const legacy=lpb?.setTheme(theme);
+  applyLayout(legacy?'':theme.custom_html||'');customStyle.textContent=legacy?'':theme.custom_css||'';eventSounds={open:theme.sound_open_enabled==='0'?'':theme.sound_open,credit:theme.sound_credit_enabled==='0'?'':theme.sound_credit};
   let logo=document.getElementById('blaze-brand-image');if(!logo){logo=document.createElement('img');logo.id='blaze-brand-image';logo.alt='';logo.style.cssText='display:block;max-width:180px;max-height:100px;margin:12px auto;object-fit:contain';document.querySelector('main').prepend(logo);}
   const validImage=s=>/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(s||'');logo.hidden=!validImage(theme.image_logo);if(!logo.hidden)logo.src=theme.image_logo;else logo.removeAttribute('src');
   document.body.style.backgroundImage=validImage(theme.image_background)?'url("'+theme.image_background+'")':'';document.body.style.backgroundSize='cover';
@@ -83,6 +87,7 @@ function renderStatus(session, rate, slots) {
   select.disabled=Boolean(activeWindow)||opening;renderOffer();
   byId('open').disabled = opening || Boolean(activeWindow) || !select.value;
   byId('open').textContent = slots.length ? 'Open coin slot' : 'Coin slot offline';
+  lpb?.update();
 }
 function renderOffer(){
  const row=offers.get(byId('slot').value),[seconds,cents]=row?row.slice(1).map(Number):defaultOffer;
@@ -95,6 +100,13 @@ async function refresh() {
     const [session,rate,...slots] = (await call('status')).split('\n');
     offers=new Map((await call('offers')).split('\n').filter(Boolean).map(line=>{const [id,...values]=line.split('|');return [id,values];}));
     renderStatus(session,rate,slots);
+    const policy=(await call('session-policy')).split('|');policySummary='';policyBlock='';
+    if(policy.length>=7){const deadline=+policy[2],quota=+policy[3],used=+policy[4];
+     if(deadline)policySummary='Valid until '+new Date(deadline*1000).toLocaleString();
+     if(quota)policySummary+=(policySummary?' · ':'')+(Math.max(0,quota-used)/1048576).toFixed(2)+' MiB remaining';
+     if(deadline&&deadline*1000<=Date.now())policyBlock='Validity ended';else if(quota&&used>=quota)policyBlock='Data allowance used';
+    }
+    policyNotice.textContent=policySummary;if(policyBlock)byId('state').textContent=policyBlock;lpb?.update();
     if (activeWindow && !opening) {
       const token=activeWindow;
       const parts=(await call('collection-progress '+token)).split('|');
@@ -149,6 +161,18 @@ async function act(cmd, output) {
 for (const cmd of ['pause','resume']) byId(cmd).onclick=()=>act(cmd,byId('session-msg'));
 if (byId('redeem')) byId('redeem').onclick=()=>act('redeem '+byId('code').value.trim(),byId('voucher-msg'));
 byId('gateway').textContent=location.hostname;
+const coinSkin=new Map([byId('coin-panel'),byId('coin-panel').querySelector('.modal-content'),byId('open'),byId('done')].filter(Boolean).map(n=>[n,n.getAttribute('style')]));
+if(window.BlazeLPB)lpb=BlazeLPB.create({
+ preview,
+ skin:styles=>{for(const [node,original] of coinSkin){if(original===null)node.removeAttribute('style');else node.setAttribute('style',original);if(styles)for(const [key,value] of Object.entries(styles[node.matches('button')?'button':'card']))node.style.setProperty(key,value);}},
+ model:()=>({remaining,paused,selected:byId('slot').value,quota:policySummary,blocked:policyBlock,seconds:defaultOffer[0],cents:defaultOffer[1],ip:byId('client-ip')?.textContent||'',mac:byId('client-mac')?.textContent||'',vouchers:!!byId('redeem'),slots:[...byId('slot').options].map(o=>{const r=offers.get(o.value);return {id:o.value,name:r?.[0]||o.text,seconds:Number(r?.[1]||defaultOffer[0]),cents:Number(r?.[2]||defaultOffer[1])};})}),
+ time:()=>{const n=Math.max(0,remaining-(paused?0:Math.floor((performance.now()-anchor)/1000)));return Math.floor(n/60)+':'+String(n%60).padStart(2,'0');},
+ duration:n=>n%60?n+' seconds':n/60+' minutes',
+ promotions:async()=>preview?[]:(await call('promotions'+(activeWindow?' '+activeWindow:''))).split('\n').filter(Boolean).map(r=>r.split('|')),
+ animation:document.querySelector('.coin-animation')?.src,
+ insert:async slot=>{if(slot&&[...byId('slot').options].some(o=>o.value===slot))byId('slot').value=slot;byId('insert').click();await openWindow();},
+ act:async cmd=>{await act(cmd,byId('session-msg'));},done:closePurchase,message:()=>byId('session-msg').textContent
+});
 if (byId('client-ip')) {
   async function showIdentity(){
     try {
@@ -173,4 +197,5 @@ if (preview) {
 setInterval(()=>{
   const seconds=Math.max(0,remaining-(paused?0:Math.floor((performance.now()-anchor)/1000)));
   byId('time').textContent=Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0');
+  lpb?.tick();
 },250);

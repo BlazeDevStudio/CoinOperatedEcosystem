@@ -1,4 +1,4 @@
-"""Adapt the owner's pause-enabled 15.3 Blue LPB layout for the Blaze guest API."""
+"""Package the supplied LPB source intact, with native Blaze fallback dialogs."""
 import re
 from zipfile import ZipFile
 
@@ -10,6 +10,8 @@ def owner_portal(archive, base):
         css = source.read(folder + "15.3 BLUE CSS.css").decode("utf-8-sig")
         gif = next(n for n in source.namelist() if n.lower().endswith("/insertcoin.gif"))
         animation = source.read(gif)
+
+    raw_template, raw_css = template, css
 
     def opening(marker):
         return re.search(r'<div\b[^>]*' + re.escape(marker) + r'[^>]*>', template).group()
@@ -61,4 +63,4 @@ dialog::backdrop{background:#000a}.modal-content{padding:1rem}.close{float:right
     # so publishing designer changes still updates the imported template.
     css = re.sub(r"#0000ff\b", "var(--accent,#0000ff)", css, flags=re.I)
     css = css.replace('var(--accent,var(--accent,#0000ff))', 'var(--accent,#0000ff)')
-    return html, css, animation
+    return html, css, animation, raw_template, raw_css
