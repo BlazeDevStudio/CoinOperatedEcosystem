@@ -22,7 +22,13 @@ new_window() (
  exec 8>"$BP_DATA/slot-config.lock"; flock -x 8 || return 1
  [ ! -d /tmp/blazepiso-system-action ] || return 1
  slot_id "$1" && mac_ok "$2" && ip_ok "$3" || return 1
- sh "$BP_HOME/session-policy" check "$2" >/dev/null || return 1
+ active="SELECT w.validity,w.quota FROM window_terms w JOIN slot s ON s.target=w.target WHERE s.id='$1' AND s.owner='$2' AND s.ip='$3' AND s.until_at>unixepoch()"
+ terms=$(db "$active") || return 1
+ [ -n "$terms" ] || terms=$(db "SELECT coalesce((SELECT validity FROM rate_terms WHERE scope='$1'),(SELECT validity FROM rate_terms WHERE scope='default'),0),coalesce((SELECT quota FROM rate_terms WHERE scope='$1'),(SELECT quota FROM rate_terms WHERE scope='default'),0)") || return 1
+ sh "$BP_HOME/session-policy" check "$2" "${terms%|*}" "${terms#*|}" >/dev/null || return 1
+ if [ "$(cat "$BP_HOME/edition")" = UltraLight ];then
+  free=$(df -Pk "$BP_DATA" | awk 'END{print $4}');[ "$free" -ge 192 ] || return 1
+ fi
  token=$(random_hex); hex32 "$token" || return 1
  # The browser holds the purchase ID. Each authenticated controller batch gets
  # a separate one-use ticket whose client and rate survive closure and reassignment.
@@ -37,6 +43,7 @@ new_window() (
  INSERT OR IGNORE INTO collection_end SELECT id,slot,unixepoch(),'idle-timeout' FROM collection WHERE slot IN ($free) AND closed=0;
  DELETE FROM collection WHERE slot IN ($free);
  $register
+ INSERT INTO purchase_terms SELECT '$token',${terms%|*},${terms#*|},0 WHERE EXISTS(SELECT 1 FROM collection WHERE id='$token');
  INSERT INTO purchase_bonus SELECT c.id,b.revision,0 FROM collection c CROSS JOIN bonus_config b
  WHERE c.id='$token' AND EXISTS(SELECT 1 FROM bonus_rule WHERE revision=b.revision);
  UPDATE slot SET target=lower(hex(randomblob(16))),owner='$2',ip='$3',until_at=unixepoch()+(SELECT idle_seconds FROM coin_policy WHERE id=1),

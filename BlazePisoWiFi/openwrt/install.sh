@@ -3,7 +3,7 @@ set -eu
 umask 077
 cd "$(dirname "$0")"
 edition=$(cat payload/edition)
-case "$edition" in Lite|Full);; *) exit 1;;esac
+case "$edition" in UltraLight|Lite|Full);; *) exit 1;;esac
 [ -f /etc/openwrt_release ] && [ "$(id -u)" = 0 ] || exit 1
 command -v fw4 >/dev/null && command -v nft >/dev/null || { echo 'Requires firewall4 and nftables'; exit 1; }
 for key in flow_offloading flow_offloading_hw;do [ "$(uci -q get firewall.@defaults[0].$key || echo 0)" = 0 ] || { echo 'Guest accounting requires routed traffic without flow offload'; exit 1; };done
@@ -37,9 +37,16 @@ finish() {
 trap finish EXIT
 w=/overlay; [ -d "$w" ] || w=/
 required=$(du -sk payload | awk '{print $1}')
-[ ! -e "$lib" ] || required=$((required+$(du -sk "$lib" | awk '{print $1}')))
+estimate=$(cat install-size-kib.txt)
+case "$estimate" in ''|*[!0-9]*)exit 1;;esac
+[ "$required" -ge "$estimate" ] || required=$estimate
+if [ "$edition" = UltraLight ];then
+ for name in openssl sqlite3 uhttpd flock jsonfilter;do command -v "$name" >/dev/null || { echo "Ultra Light requires $name already installed in the base OS or external storage. Missing dependencies may exceed 1–2 MiB.";exit 1; };done
+ [ ! -f "$state/portal.json" ] || [ "$(wc -c < "$state/portal.json")" -le 8192 ] || { echo 'Export the existing large portal design and switch to the compact design before selecting Ultra Light.';exit 1; }
+fi
 for name in openssl sqlite3 uhttpd flock;do command -v "$name" >/dev/null || required=$((required+3072));done
-required=$((required+1024))
+reserve=$(cat payload/storage-reserve-kib)
+required=$((required+reserve))
 [ "$(df -Pk "$w" | awk 'END{print $4}')" -ge "$required" ] || { echo "Need $required KiB free including dependency and ledger reserve"; exit 1; }
 [ -z "$(uci changes)" ] || { echo 'Save existing uncommitted UCI changes first'; exit 1; }
 managed=0; [ ! -f "$state/owned" ] || managed=1
@@ -68,13 +75,13 @@ mkdir "$staged"; cp -a payload/. "$staged/"
 chmod 755 "$staged/gate" "$staged/driver" "$staged"/*/cgi-bin/*
 chmod -R a+rX "$staged/customer" "$staged/admin" "$staged/controller"
 mkdir -p "$staged/secure/admin" "$staged/secure/cgi-bin"
-for file in index.html base.css customer.js lpb.js customer.css;do ln "$staged/customer/$file" "$staged/secure/$file";done
-for file in admin.js station.css designer.js slots.js accounts.js remote.js management.js network.js studio.js operations.js benefits.js session-policies.js;do ln "$staged/admin/$file" "$staged/secure/$file";done
+for file in index.html base.css customer.js lpb.js customer.css;do [ -f "$staged/customer/$file" ] || continue;ln "$staged/customer/$file" "$staged/secure/$file";done
+for file in admin.js station.css designer.js slots.js accounts.js remote.js management.js network.js studio.js operations.js benefits.js session-policies.js plan-terms.js;do [ -f "$staged/admin/$file" ] || continue;ln "$staged/admin/$file" "$staged/secure/$file";done
 for area in secure admin;do
  ln "$staged/customer/index.html" "$staged/$area/preview.html"
  ln "$staged/default-theme.json" "$staged/$area/default-theme.json"
 done
-for file in customer.js lpb.js customer.css;do ln "$staged/customer/$file" "$staged/admin/$file";done
+for file in customer.js lpb.js customer.css;do [ -f "$staged/customer/$file" ] || continue;ln "$staged/customer/$file" "$staged/admin/$file";done
 if [ -f "$staged/customer/coin-insert.gif" ];then
  for area in secure admin uplink;do ln "$staged/customer/coin-insert.gif" "$staged/$area/coin-insert.gif";done
 fi
@@ -84,9 +91,9 @@ ln "$staged/customer/cgi-bin/api" "$staged/secure/cgi-bin/api"
 ln "$staged/admin/cgi-bin/manage" "$staged/secure/cgi-bin/manage"
 sed 's|href="/|href="/pisowifiadmin/|g;s|src="/|src="/pisowifiadmin/|g' "$staged/admin/index.html" > "$staged/uplink/dashboard.html"
 sed 's|href="/customer.css"|href="/pisowifiadmin/customer.css"|;s|src="/customer.js"|src="/pisowifiadmin/customer.js"|;s|src="/lpb.js"|src="/pisowifiadmin/lpb.js"|' "$staged/customer/index.html" > "$staged/uplink/preview.html"
-for file in base.css station.css admin.js designer.js slots.js accounts.js remote.js management.js network.js studio.js operations.js benefits.js session-policies.js customer.css customer.js lpb.js default-theme.json;do ln "$staged/admin/$file" "$staged/uplink/$file";done
+for file in base.css station.css admin.js designer.js slots.js accounts.js remote.js management.js network.js studio.js operations.js benefits.js session-policies.js plan-terms.js customer.css customer.js lpb.js default-theme.json;do [ -f "$staged/admin/$file" ] || continue;ln "$staged/admin/$file" "$staged/uplink/$file";done
 chmod 755 "$staged/uplink-cgi/access";chmod -R a+rX "$staged/uplink" "$staged/uplink-cgi"
-sh "$staged/apply-schema" "$state/ledger.db" "$staged/schema.sql" >/dev/null
+sh "$staged/apply-schema" "$state/ledger.db" "$staged/schema.sql" "$edition" >/dev/null
 [ -s "$state/admin.key" ] || openssl rand -hex 32 > "$state/admin.key"
 if [ ! -s "$state/keys/slot1" ];then openssl rand -hex 32 > "$state/keys/slot1";fi
 sqlite3 -bail -cmd '.timeout 5000' "$state/ledger.db" "INSERT OR IGNORE INTO slot(id,mode) VALUES('slot1','esp')"

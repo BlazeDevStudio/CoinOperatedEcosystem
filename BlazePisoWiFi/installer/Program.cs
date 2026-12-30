@@ -19,7 +19,7 @@ namespace Blaze {
  internal static class Deploy {
   public const string Verification="set -e; test -f /etc/blazepiso/owned; nft list set inet blazepiso paid >/dev/null; sh /usr/lib/blazepiso/check-web; sqlite3 /etc/blazepiso/ledger.db 'PRAGMA quick_check' | grep -x ok; cat /usr/lib/blazepiso/edition; echo 'Portal, dashboard, ledger and firewall verified'";
   public static byte[] Overlay(string edition){
-   if(edition!="Full"&&edition!="Lite")throw new ArgumentException("Select an edition");
+   if(edition!="Full"&&edition!="Lite"&&edition!="UltraLight")throw new ArgumentException("Select an edition");
    using(var ms=new MemoryStream(Transport.Asset("BlazePisoWiFi-"+edition+".zip")))
    using(var zip=new ZipArchive(ms))using(var input=zip.GetEntry("overlay.tar.gz").Open())using(var output=new MemoryStream()){
     input.CopyTo(output);return output.ToArray();
@@ -46,7 +46,11 @@ namespace Blaze {
    if(!deps.Contains(" fw4 ")||!deps.Contains(" nft "))throw new IOException("This build requires firewall4 and nftables.");
    long reserve=1024+new[]{"sqlite3","openssl","uhttpd","flock"}.Count(n=>!deps.Contains(" "+n+" "))*3072;
    long lite=reserve+PackageSizeKiB("Lite");
-   if(free<lite)throw new IOException("Lite needs at least "+lite+" KiB available including dependency and ledger space.");
+   if(free<lite){
+    long ultra=384+PackageSizeKiB("UltraLight");
+    if(new[]{"sqlite3","openssl","uhttpd","flock","jsonfilter"}.All(n=>deps.Contains(" "+n+" "))&&free>=ultra)return "UltraLight";
+    throw new IOException("Ultra Light needs "+ultra+" KiB plus preinstalled sqlite3, openssl, uhttpd, flock and jsonfilter. Lite needs "+lite+" KiB including dependency reserve.");
+   }
    return flash>20480&&ram>=65536&&free>=reserve+PackageSizeKiB("Full")?"Full":"Lite";
   }
  }
@@ -66,7 +70,7 @@ namespace Blaze {
    banner.Controls.Add(new Label{Dock=DockStyle.Top,Text="Blaze PisoWiFi",ForeColor=Color.White,Font=new Font("Segoe UI",21,FontStyle.Bold),Height=40});grid.Controls.Add(banner);
    fields.Dock=DockStyle.Fill;fields.AutoScroll=true;grid.RowStyles.Add(new RowStyle(SizeType.Absolute,180));grid.Controls.Add(fields);
    Field("Network adapter",adapters,360);Field("Router address",hosts,165);password.UseSystemPasswordChar=true;Field("Root password",password,170);
-   edition.Items.AddRange(new object[]{"Lite","Full"});edition.SelectedIndex=0;Field("Edition",edition,85);
+   edition.Items.AddRange(new object[]{"UltraLight","Lite","Full"});edition.SelectedIndex=0;Field("Edition",edition,85);
    Field("Detected coin-slot connection",modes,224);SetModes(null);
    foreach(var a in Adapter.All().OrderByDescending(x=>x.Name.ToLower().Contains("usb")))adapters.Items.Add(a);
    if(adapters.Items.Count>0)adapters.SelectedIndex=0;
@@ -225,7 +229,7 @@ namespace Blaze {
    if(args.Length==3 && args[0]=="--flash" && Regex.IsMatch(args[2],@"^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$")){
     await Window.FlashBoard(args[1],args[2],CancellationToken.None,Console.WriteLine,()=>true);return 0;
    }
-   if(args.Length!=5||!Console.IsInputRedirected)throw new ArgumentException("Usage with redirected password: --probe|--verify|--discover|--install AdapterIPv4 RouterIPv4 SHA256:fingerprint Lite|Full");
+   if(args.Length!=5||!Console.IsInputRedirected)throw new ArgumentException("Usage with redirected password: --probe|--verify|--discover|--install AdapterIPv4 RouterIPv4 SHA256:fingerprint UltraLight|Lite|Full");
    var a=Adapter.All().Single(x=>x.Local.ToString()==args[1]);var ip=IPAddress.Parse(args[2]);if(!a.Contains(ip))throw new IOException("Address outside adapter subnet");
    using(var r=new Route(a.Local,a.Index,ip)){
     if(args[0]=="--discover"){foreach(var host in await a.Find(CancellationToken.None))Console.WriteLine(host);return 0;}

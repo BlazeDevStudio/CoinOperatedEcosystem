@@ -9,7 +9,7 @@ if [ -n "$actor" ];then
 fi
 if [ "${1:-}" = identity ];then printf '%s|%s\n' "${actor:-root-tunnel}" "$role";exit;fi
 op=${1:-}
-case "$op" in bonus-list|bonus-log|session-policy-list|session-policy-log)case "$role" in admin|operator|viewer)exit 0;;esac;;esac
+case "$op" in coin-terms|bonus-list|bonus-log|session-policy-list|session-policy-log)case "$role" in admin|operator|viewer)exit 0;;esac;;esac
 case "$role" in admin)exit 0;;viewer|operator);;*)exit 1;;esac
 case "$op" in whoami|summary|overview|appearance-get|coin-policy-get|chart|periods|history|daily|report-range|slot-details|collection-log|adjustment-log|customer-labels|controller-labels|voucher-ledger|vouchers|voucher-plans)exit 0;;esac
 if [ "$role" = operator ];then

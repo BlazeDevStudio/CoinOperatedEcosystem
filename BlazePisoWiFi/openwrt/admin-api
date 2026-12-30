@@ -24,6 +24,7 @@ case "$body" in 'net-review '*)
 IFS=' '; set -- $body
 full() { [ "$(cat "$BP_HOME/edition")" = Full ] || deny 'Full edition required'; }
 case "${1:-}" in
+ coin-terms|coin-terms-save|coin-terms-reset) r=$(sh "$BP_HOME/plan-terms" "$@" 2>&1) || deny "${r:-Invalid purchase terms}";reply "$r";;
  session-policy-list|session-policy-save|session-policy-reset|session-policy-log)
   op=${1#session-policy-};shift;r=$(sh "$BP_HOME/session-policy" "$op" "$@" 2>&1) || deny "${r:-Invalid customer policy}";reply "$r";;
  system-action) [ "$#" = 3 ] || deny;case "$2" in restart|reboot);;*)deny;;esac;shift;r=$(sh "$BP_HOME/system-actions" "$@" 2>&1) || deny "${r:-System action unavailable}";reply "$r";;

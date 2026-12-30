@@ -1,6 +1,19 @@
 PRAGMA journal_mode=DELETE;
 PRAGMA synchronous=FULL;
 BEGIN IMMEDIATE;
+CREATE TABLE IF NOT EXISTS rate_terms(scope TEXT PRIMARY KEY,validity INTEGER NOT NULL CHECK(validity BETWEEN 0 AND 31536000),quota INTEGER NOT NULL CHECK(quota BETWEEN 0 AND 1073741824));
+CREATE TABLE IF NOT EXISTS voucher_plan_terms(name TEXT PRIMARY KEY,validity INTEGER NOT NULL CHECK(validity BETWEEN 0 AND 31536000),quota INTEGER NOT NULL CHECK(quota BETWEEN 0 AND 1099511627776));
+CREATE TABLE IF NOT EXISTS voucher_terms(code TEXT PRIMARY KEY,validity INTEGER NOT NULL,quota INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS purchase_terms(purchase TEXT PRIMARY KEY,validity INTEGER NOT NULL,quota INTEGER NOT NULL,started INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS window_terms(target TEXT PRIMARY KEY,validity INTEGER NOT NULL,quota INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS access_grant(id TEXT PRIMARY KEY,owner TEXT NOT NULL,stamp INTEGER NOT NULL,valid_until INTEGER NOT NULL,quota INTEGER NOT NULL);
+DROP TRIGGER IF EXISTS grant_access_terms;
+CREATE TRIGGER grant_access_terms AFTER INSERT ON access_grant BEGIN
+ INSERT INTO session_policy(owner,valid_until,quota_bytes) VALUES(NEW.owner,NEW.valid_until,NEW.quota)
+ ON CONFLICT(owner) DO UPDATE SET
+ valid_until=CASE WHEN NEW.valid_until=0 THEN session_policy.valid_until ELSE max(session_policy.valid_until,NEW.valid_until) END,
+ quota_bytes=CASE WHEN NEW.quota=0 THEN session_policy.quota_bytes ELSE max(session_policy.quota_bytes,session_policy.used_bytes)+NEW.quota END;
+END;
 CREATE TABLE IF NOT EXISTS session_policy(owner TEXT PRIMARY KEY,valid_until INTEGER NOT NULL DEFAULT 0,quota_bytes INTEGER NOT NULL DEFAULT 0,used_bytes INTEGER NOT NULL DEFAULT 0,upload_kib INTEGER NOT NULL DEFAULT 0,download_kib INTEGER NOT NULL DEFAULT 0,revision INTEGER NOT NULL DEFAULT 1);
 CREATE TABLE IF NOT EXISTS session_policy_log(seq INTEGER PRIMARY KEY,owner TEXT NOT NULL,action TEXT NOT NULL,actor TEXT NOT NULL,stamp INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS system_action(seq INTEGER PRIMARY KEY,action TEXT NOT NULL,actor TEXT NOT NULL,stamp INTEGER NOT NULL,state TEXT NOT NULL);
@@ -40,6 +53,9 @@ DROP TRIGGER IF EXISTS save_window;
 CREATE TRIGGER save_window AFTER UPDATE OF target ON slot WHEN NEW.target IS NOT NULL BEGIN
  INSERT INTO coin_window VALUES(NEW.target,NEW.id,NEW.mode,NEW.owner,NEW.ip,NEW.seconds,NEW.cents);
  INSERT INTO collection_ticket SELECT NEW.target,id FROM collection WHERE slot=NEW.id AND owner=NEW.owner AND ip=NEW.ip AND closed=0;
+ INSERT INTO window_terms SELECT NEW.target,
+ coalesce((SELECT p.validity FROM purchase_terms p JOIN collection c ON c.id=p.purchase WHERE c.slot=NEW.id AND c.closed=0),(SELECT validity FROM rate_terms WHERE scope=NEW.id),(SELECT validity FROM rate_terms WHERE scope='default'),0),
+ coalesce((SELECT p.quota FROM purchase_terms p JOIN collection c ON c.id=p.purchase WHERE c.slot=NEW.id AND c.closed=0),(SELECT quota FROM rate_terms WHERE scope=NEW.id),(SELECT quota FROM rate_terms WHERE scope='default'),0);
 END;
 DROP TRIGGER IF EXISTS settle_window;
 CREATE TRIGGER settle_window AFTER INSERT ON receipt BEGIN
@@ -52,6 +68,11 @@ CREATE TRIGGER grant_time AFTER INSERT ON receipt BEGIN
  ON CONFLICT(owner) DO UPDATE SET ip=excluded.ip,until_at=max(session.until_at,NEW.stamp)+session.paused+NEW.seconds,paused=0;
  UPDATE session SET until_at=until_at+coalesce((SELECT max(0,earned-awarded) FROM bonus_earned WHERE purchase=(SELECT purchase FROM collection_ticket WHERE target=NEW.target)),0) WHERE owner=NEW.owner;
  UPDATE purchase_bonus SET awarded=max(awarded,(SELECT earned FROM bonus_earned WHERE purchase=purchase_bonus.purchase)) WHERE purchase=(SELECT purchase FROM collection_ticket WHERE target=NEW.target);
+ UPDATE purchase_terms SET started=NEW.stamp WHERE started=0 AND purchase=(SELECT purchase FROM collection_ticket WHERE target=NEW.target);
+ INSERT INTO access_grant SELECT 'coin:'||NEW.slot||':'||NEW.nonce,NEW.owner,NEW.stamp,
+ CASE WHEN w.validity=0 THEN 0 ELSE coalesce(p.started,NEW.stamp)+w.validity END,w.quota*NEW.pulses
+ FROM window_terms w LEFT JOIN collection_ticket t ON t.target=w.target LEFT JOIN purchase_terms p ON p.purchase=t.purchase
+ WHERE w.target=NEW.target AND (w.validity>0 OR w.quota>0);
  UPDATE slot SET target=lower(hex(randomblob(16))),until_at=unixepoch()+(SELECT idle_seconds FROM coin_policy WHERE id=1)
  WHERE id=NEW.slot AND target=NEW.target AND until_at>=unixepoch()-8
  AND EXISTS(SELECT 1 FROM collection c JOIN collection_ticket t ON t.purchase=c.id
@@ -59,4 +80,8 @@ CREATE TRIGGER grant_time AFTER INSERT ON receipt BEGIN
  UPDATE slot SET target=NULL,owner=NULL,ip=NULL,until_at=0 WHERE id=NEW.slot AND target=NEW.target;
 END;
 CREATE TABLE IF NOT EXISTS voucher(code TEXT PRIMARY KEY, seconds INTEGER NOT NULL CHECK(seconds BETWEEN 1 AND 2592000), used TEXT);
+DROP TRIGGER IF EXISTS voucher_access_terms;
+CREATE TRIGGER voucher_access_terms AFTER UPDATE OF used ON voucher WHEN OLD.used IS NULL AND NEW.used IS NOT NULL BEGIN
+ INSERT INTO access_grant SELECT 'voucher:'||NEW.code,NEW.used,unixepoch(),CASE WHEN validity=0 THEN 0 ELSE unixepoch()+validity END,quota FROM voucher_terms WHERE code=NEW.code AND (validity>0 OR quota>0);
+END;
 COMMIT;

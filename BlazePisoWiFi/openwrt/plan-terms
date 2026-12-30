@@ -1,0 +1,21 @@
+#!/bin/sh
+set -eu
+. /usr/lib/blazepiso/common
+case "${1:-}" in
+ coin-terms)
+  db "SELECT 'default',coalesce((SELECT validity FROM rate_terms WHERE scope='default'),0),coalesce((SELECT quota FROM rate_terms WHERE scope='default'),0),1 UNION ALL SELECT s.id,coalesce(t.validity,d.validity,0),coalesce(t.quota,d.quota,0),t.scope IS NOT NULL FROM slot s LEFT JOIN rate_terms t ON t.scope=s.id LEFT JOIN rate_terms d ON d.scope='default'";;
+ coin-terms-save|coin-terms-reset)
+  op=$1;scope=${2:-};slot_id "$scope" || exit 1
+  [ "$scope" = default ] || [ "$(db "SELECT count(*) FROM slot WHERE id='$scope'")" = 1 ] || exit 1
+  exec 8>"$BP_DATA/slot-config.lock";flock -x 8
+  if [ "$op" = coin-terms-reset ];then [ "$scope" != default ] && [ "$#" = 2 ] || exit 1;db "DELETE FROM rate_terms WHERE scope='$scope'"
+  else
+   [ "$#" = 4 ] || exit 1
+   for n in "$3" "$4";do valid "$n" '^(0|[1-9][0-9]{0,12})$' || exit 1;done
+   [ "$3" -le 31536000 ] && [ "$4" -le 1073741824 ] || exit 1
+   [ "$4" = 0 ] || sh "$BP_HOME/session-policy" probe-quota
+   db "INSERT INTO rate_terms VALUES('$scope',$3,$4) ON CONFLICT(scope) DO UPDATE SET validity=excluded.validity,quota=excluded.quota;"
+  fi
+  echo 'Purchase terms saved. Open purchases retain their original terms.';;
+ *)exit 1;;
+esac

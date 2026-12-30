@@ -3,6 +3,7 @@ set -e
 . /usr/lib/blazepiso/common
 . /usr/share/libubox/jshn.sh
 design=$(cat)
+[ "$(cat "$BP_HOME/edition")" != UltraLight ] || [ "${#design}" -le 8192 ] || { echo "Ultra Light designs are limited to 8 KiB including assets.";exit 1; }
 [ "${#design}" -le 196608 ] || exit 1
 json_load "$design" || exit 1
 json_get_keys keys

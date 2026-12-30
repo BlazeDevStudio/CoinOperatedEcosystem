@@ -1,4 +1,4 @@
-"""Build both router profiles, then optionally compile the firmware and Windows installer."""
+"""Build the three router profiles, then optionally compile the firmware and Windows installer."""
 from pathlib import Path
 from controller_bundle import bundle
 from admin_preview.build import build as build_preview
@@ -18,7 +18,7 @@ def package(edition, out, verifier=None, portal_template=None):
         files["payload/initial-admin.hash"] = verifier
     for name in ("common","schema.sql"):
         add("payload/"+name, "core/"+name)
-    for name in ("gate","session-policy","service","driver","apply-schema","remote-config","admin-operations","management-extra","benefits","access-policy","network-settings","network-recover","lamp-state","system-settings","system-actions","backup","restore","restore-web","bandwidth","configure-driver","accounts","web-access","set-address","check-web"):
+    for name in ("gate","session-policy","plan-terms","service","driver","apply-schema","remote-config","admin-operations","management-extra","benefits","access-policy","network-settings","network-recover","lamp-state","system-settings","system-actions","backup","restore","restore-web","bandwidth","configure-driver","accounts","web-access","set-address","check-web"):
         add("payload/"+name,"openwrt/"+name)
     for name in ("uninstall.sh","probe.sh","install.sh"):
         add(name, "openwrt/"+name)
@@ -37,6 +37,7 @@ def package(edition, out, verifier=None, portal_template=None):
     add("payload/admin/operations.js","portal/operations.js")
     add("payload/admin/benefits.js","portal/benefits.js")
     add("payload/admin/session-policies.js","portal/session-policies.js")
+    add("payload/admin/plan-terms.js","portal/plan-terms.js")
     add("payload/local-admin","openwrt/local-admin")
     add("payload/uplink-cgi/access","openwrt/uplink-api")
     add("payload/uplink/index.html","portal/uplink-entry.html")
@@ -48,7 +49,7 @@ def package(edition, out, verifier=None, portal_template=None):
     add("payload/admin/accounts.js","portal/accounts.js")
     add("payload/admin/designer.js","portal/designer.js")
     owner_html = None
-    if portal_template:
+    if portal_template and edition!="UltraLight":
         owner_html, css, animation, raw_template, raw_css = owner_portal(portal_template, (ROOT/"portal/customer.html").read_text(encoding="utf-8"))
         files["payload/customer/customer.css"] = (css+"\n.blaze-splash"+(ROOT/"portal/customer.css").read_text(encoding="utf-8").split(".blaze-splash",1)[1]).encode()
         files["payload/customer/coin-insert.gif"] = animation
@@ -78,8 +79,26 @@ def package(edition, out, verifier=None, portal_template=None):
             add("payload/customer/admin/index.html","portal/admin-redirect.html")
         files["payload/"+kind+"/index.html"]=html.encode()
     files["payload/edition"]=(edition+'\n').encode()
+    if edition=="UltraLight":
+        original=(ROOT/'portal/admin.html').read_text(encoding='utf-8')
+        accounts=re.search(r'<article id="accounts".*?</article>',original,re.S).group()
+        compact=(ROOT/'portal/ultra-admin.html').read_text(encoding='utf-8').replace('<!--ACCOUNTS-->',accounts)
+        files['payload/admin/index.html']=files['payload/admin/admin/index.html']=compact.encode()
+        add('payload/admin/admin.js','portal/ultra-admin.js')
+        add('payload/admin/station.css','portal/ultra.css')
+        for name in ['slots.js','management.js','network.js','operations.js','benefits.js','studio.js','designer.js']:
+            del files['payload/admin/'+name]
+        del files['payload/customer/lpb.js']
+        files['payload/customer/index.html']=files['payload/customer/index.html'].replace(b'<script src="/lpb.js"></script>',b'')
+    files['payload/storage-reserve-kib']=(('384' if edition=='UltraLight' else '1024')+'\n').encode()
     add("payload/VERSION","VERSION")
     add("LICENSE","LICENSE")
+    # Block rounding plus generated uplink pages and directory metadata. This is
+    # deliberately larger than the compressed download or raw source byte count.
+    sizes=[len(data) for name,data in files.items() if name.startswith("payload/")]
+    sizes.extend(len(files["payload/"+area+"/index.html"]) for area in ("admin","customer"))
+    estimate=128+sum(4*((size+4095)//4096) for size in sizes)
+    files['install-size-kib.txt']=str(estimate).encode()
     files["MANIFEST.sha256"]=''.join(digest(v)+'  '+k+'\n' for k,v in sorted(files.items())).encode()
     buffer=io.BytesIO()
     with tarfile.open(fileobj=buffer,mode="w:gz") as archive:
@@ -87,11 +106,8 @@ def package(edition, out, verifier=None, portal_template=None):
             info=tarfile.TarInfo(name);info.size=len(data);info.mode=0o755 if '/cgi-bin/' in name or name.endswith('.sh') or name.split('/')[-1] in ('driver','gate','service') else 0o644
             archive.addfile(info,io.BytesIO(data))
     with zipfile.ZipFile(out/f'BlazePisoWiFi-{edition}.zip','w') as z:
-        # Conservative block-rounded estimate including generated uplink pages and directories.
-        sizes=[len(data) for name,data in files.items() if name.startswith("payload/")]
-        sizes.extend(len(files["payload/"+area+"/index.html"]) for area in ("admin","customer"))
-        estimate=128+sum(4*((size+4095)//4096) for size in sizes)
         z.writestr("install-size-kib.txt",str(estimate))
+        z.writestr("storage-reserve-kib.txt",'384' if edition=='UltraLight' else '1024')
         z.writestr('overlay.tar.gz',buffer.getvalue());z.writestr('MANIFEST.sha256',files['MANIFEST.sha256'])
     return buffer.getvalue()
 
@@ -110,7 +126,7 @@ def main():
     verifier=args.initial_admin_verifier.read_bytes().strip() if args.initial_admin_verifier else None
     if verifier is not None and not re.fullmatch(rb'\$6\$[./0-9A-Za-z]{1,16}\$[./0-9A-Za-z]{86}',verifier):
         p.error('Invalid first-install verifier')
-    for edition in ('Lite','Full'):package(edition,out,verifier,args.portal_template)
+    for edition in ('UltraLight','Lite','Full'):package(edition,out,verifier,args.portal_template)
     build_preview(out)
     if args.esp_index and args.esp_downloads:bundle(ROOT,out,args.esp_index,args.esp_downloads)
     if args.packages_only:return
@@ -121,7 +137,7 @@ def main():
             subprocess.run(['arduino-cli','compile','--fqbn','esp8266:esp8266:nodemcuv2:eesz=4M1M','--output-dir',build,str(ROOT/'controller/RemoteCS')],check=True)
             shutil.copyfile(Path(build)/'RemoteCS.ino.bin',firmware)
     csc=Path(os.environ['WINDIR'])/'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
-    resources={name:out/name for name in ['BlazePisoWiFi-Lite.zip','BlazePisoWiFi-Full.zip',firmware.name]}
+    resources={name:out/name for name in ['BlazePisoWiFi-UltraLight.zip','BlazePisoWiFi-Lite.zip','BlazePisoWiFi-Full.zip',firmware.name]}
     if not args.esptool_zip or digest(args.esptool_zip.read_bytes()) != "f68a8f7728adfc59cd60f9424928199e76eac66372c7bdc23898aa32753a437a":
         p.error("Supply the official esptool v5.1.0 Windows amd64 ZIP using --esptool-zip")
     source = out/'BlazePisoWiFi-ESP8266-RemoteCS.zip'

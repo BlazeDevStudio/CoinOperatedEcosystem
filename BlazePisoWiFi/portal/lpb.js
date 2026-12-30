@@ -41,7 +41,7 @@ window.BlazeLPB=(()=>{
    insertcoin:1,pausetime:theme.show_pause==='0'?0:1,userpausetime:m.paused?1:0,viewrates:1,entervoucher:m.vouchers&&theme.show_voucher!=='0'?1:0,
    freehour:0,session2voucher:0,buycharging:0,buyload:0,buyvoucher:0,chatbox:0,checkbalance:0,checkchargingpins:0,getchargingtime:0,viewchargingrates:0,
    checkavailableonline:Math.max(0,slots.length-1),mainvendo:slots.length?1:0,cname:first?.name||'Coin slot',cdescription:'',
-   banner:theme.image_logo?[{banner:'blaze-logo'}]:[],rates:[{pulses:(rate.cents/100).toFixed(2),time:rate.seconds,note:'Per pulse'}],crates:[],selectcharging:[],
+   banner:theme.image_logo?[{banner:'blaze-logo'}]:[],rates:[{pulses:(rate.cents/100).toFixed(2),time:rate.seconds,note:'Per pulse'+(rate.validity?' · Valid '+rate.validity/3600+' hours from first coin':'')+(rate.data?' · '+rate.data/1048576+' MiB':'')}],crates:[],selectcharging:[],
    multicoinslot:slots.slice(1).map((s,i)=>({id:'blaze-slot-'+i,mac:s.id,coinslotname:s.name,description:''}))};}
   function report(){if(api.preview)parent.postMessage({type:'blazeLPBReport',enabled,issues:errors},location.origin==='null'?'*':location.origin);}
   function build(){

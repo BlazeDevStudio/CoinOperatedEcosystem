@@ -5,15 +5,21 @@ op=$1;shift
 case "$op" in
  voucher-plans|voucher-plan-save|voucher-plan-delete|voucher-plan-issue)
   [ "$(cat "$BP_HOME/edition")" = Full ] || exit 1
-  if [ "$op" = voucher-plans ];then db 'SELECT name,seconds,days,cents FROM voucher_plan ORDER BY name';exit;fi
+  if [ "$op" = voucher-plans ];then db 'SELECT p.name,p.seconds,p.days,p.cents,coalesce(t.validity,0),coalesce(t.quota,0) FROM voucher_plan p LEFT JOIN voucher_plan_terms t ON t.name=p.name ORDER BY p.name';exit;fi
   slot_id "${1:-}" || exit 1
   name=$1
   case "$op" in
-   voucher-plan-delete) [ "$#" = 1 ] || exit 1;db "DELETE FROM voucher_plan WHERE name='$name'";echo 'Template removed. Issued vouchers keep their terms.';;
+   voucher-plan-delete) [ "$#" = 1 ] || exit 1;db "BEGIN IMMEDIATE;DELETE FROM voucher_plan WHERE name='$name';DELETE FROM voucher_plan_terms WHERE name='$name';COMMIT;";echo 'Template removed. Issued vouchers keep their terms.';;
    voucher-plan-save)
-    [ "$#" = 4 ] && uint "$2" 2592000 || exit 1
+    { [ "$#" = 4 ] || [ "$#" = 6 ]; } && uint "$2" 2592000 || exit 1
+    validity=${5:-0};quota=${6:-0}
+    for n in "$validity" "$quota";do valid "$n" '^(0|[1-9][0-9]{0,12})$' || exit 1;done
+    [ "$validity" -le 31536000 ] && [ "$quota" -le 1099511627776 ] || exit 1
+      [ "$quota" = 0 ] || sh "$BP_HOME/session-policy" probe-quota
     for spec in "$3:3650" "$4:10000000";do n=${spec%:*};[ "$n" = 0 ] || uint "$n" "${spec#*:}" || exit 1;done
-    result=$(db "BEGIN IMMEDIATE;INSERT INTO voucher_plan SELECT '$name',$2,$3,$4 WHERE (SELECT count(*) FROM voucher_plan)<20 OR EXISTS(SELECT 1 FROM voucher_plan WHERE name='$name') ON CONFLICT(name) DO UPDATE SET seconds=excluded.seconds,days=excluded.days,cents=excluded.cents;SELECT changes();COMMIT;")
+    result=$(db "BEGIN IMMEDIATE;INSERT INTO voucher_plan SELECT '$name',$2,$3,$4 WHERE (SELECT count(*) FROM voucher_plan)<20 OR EXISTS(SELECT 1 FROM voucher_plan WHERE name='$name') ON CONFLICT(name) DO UPDATE SET seconds=excluded.seconds,days=excluded.days,cents=excluded.cents;
+     INSERT INTO voucher_plan_terms SELECT '$name',$validity,$quota WHERE EXISTS(SELECT 1 FROM voucher_plan WHERE name='$name') ON CONFLICT(name) DO UPDATE SET validity=excluded.validity,quota=excluded.quota;
+     SELECT changes();COMMIT;")
     [ "$result" = 1 ] || { echo 'Keep up to twenty voucher templates.';exit 1; };echo 'Voucher template saved.';;
    voucher-plan-issue)
     [ "$#" = 2 ] && uint "$2" 100 || exit 1
@@ -23,7 +29,8 @@ case "$op" in
      code=$(random_hex);hex32 "$code" || exit 1
      sql="$sql INSERT INTO voucher(code,seconds) SELECT '$code',seconds FROM voucher_plan WHERE name='$name';
       INSERT INTO voucher_policy SELECT '$code',CASE WHEN days=0 THEN 0 ELSE unixepoch()+days*86400 END,cents,0 FROM voucher_plan WHERE name='$name';
-      INSERT INTO voucher_issue SELECT '$code',unixepoch(),'$batch' FROM voucher_plan WHERE name='$name';"
+      INSERT INTO voucher_issue SELECT '$code',unixepoch(),'$batch' FROM voucher_plan WHERE name='$name';
+      INSERT INTO voucher_terms SELECT '$code',t.validity,t.quota FROM voucher_plan_terms t JOIN voucher_plan p ON p.name=t.name WHERE p.name='$name';"
      n=$((n+1))
     done
     rows=$(db "$sql COMMIT;SELECT v.code,v.seconds,datetime(i.stamp,'unixepoch','localtime') FROM voucher v JOIN voucher_issue i ON i.code=v.code WHERE i.batch='$batch'")
@@ -51,7 +58,7 @@ case "$op" in
   echo 'Display name saved.';;
  voucher-ledger)
   [ "$(cat "$BP_HOME/edition")" = Full ] || exit 1
-  db "SELECT v.code,v.seconds,CASE WHEN v.used IS NOT NULL THEN 'Used' WHEN p.revoked=1 THEN 'Revoked' WHEN p.expires>0 AND p.expires<=unixepoch() THEN 'Expired' ELSE 'Unused' END,coalesce(v.used,''),coalesce(p.expires,0),coalesce(p.face_cents,0) FROM voucher v LEFT JOIN voucher_policy p ON p.code=v.code ORDER BY v.rowid DESC LIMIT 500";;
+  db "SELECT v.code,v.seconds,CASE WHEN v.used IS NOT NULL THEN 'Used' WHEN p.revoked=1 THEN 'Revoked' WHEN p.expires>0 AND p.expires<=unixepoch() THEN 'Expired' ELSE 'Unused' END,coalesce(v.used,''),coalesce(p.expires,0),coalesce(p.face_cents,0),coalesce(t.validity,0),coalesce(t.quota,0) FROM voucher v LEFT JOIN voucher_policy p ON p.code=v.code LEFT JOIN voucher_terms t ON t.code=v.code ORDER BY v.rowid DESC LIMIT 500";;
  voucher-policy-save)
   [ "$(cat "$BP_HOME/edition")" = Full ] && [ "$#" = 4 ] && hex32 "$1" || exit 1
   code=$1;days=$2;cents=$3;revoked=$4

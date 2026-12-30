@@ -8,6 +8,8 @@ db 'SELECT owner,lower(hex(label)) FROM customer_label ORDER BY owner' > "$d/cus
 db 'SELECT slot,lower(hex(label)) FROM controller_label ORDER BY slot' > "$d/controller-names"
 db 'SELECT threshold,seconds FROM bonus_rule WHERE revision=(SELECT revision FROM bonus_config WHERE id=1) ORDER BY threshold' > "$d/bonus-tiers"
 db 'SELECT name,seconds,days,cents FROM voucher_plan ORDER BY name' > "$d/voucher-plans"
+db 'SELECT scope,validity,quota FROM rate_terms' > "$d/coin-terms"
+db 'SELECT name,validity,quota FROM voucher_plan_terms' > "$d/voucher-terms"
 db 'SELECT id,mode FROM slot ORDER BY id' > "$d/slots"
 cp -a "$BP_DATA/keys" "$d/"
 [ ! -e "$BP_DATA/bandwidth" ] || cp "$BP_DATA/bandwidth" "$d/"
@@ -17,5 +19,5 @@ for spec in "$BP_DATA"/drivers/*;do [ ! -f "$spec" ] || cp "$spec" "$d/drivers/"
 [ ! -f "$BP_DATA/portal.json" ] || cp "$BP_DATA/portal.json" "$d/"
 db 'SELECT idle_seconds FROM coin_policy WHERE id=1' > "$d/coin-idle"
 [ ! -f "$BP_DATA/admin-appearance" ] || cp "$BP_DATA/admin-appearance" "$d/"
-tar czf "$d/settings.tgz" -C "$d" rate slots keys drivers coin-idle slot-rates customer-names controller-names voucher-plans bonus-tiers $(test ! -f "$d/admin-appearance" || echo admin-appearance) $(test ! -e "$d/bandwidth" || echo bandwidth) $(test ! -f "$d/portal.json" || echo portal.json)
+tar czf "$d/settings.tgz" -C "$d" rate slots keys drivers coin-idle slot-rates customer-names controller-names voucher-plans bonus-tiers coin-terms voucher-terms $(test ! -f "$d/admin-appearance" || echo admin-appearance) $(test ! -e "$d/bandwidth" || echo bandwidth) $(test ! -f "$d/portal.json" || echo portal.json)
 openssl base64 -in "$d/settings.tgz"

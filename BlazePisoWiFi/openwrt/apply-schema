@@ -2,6 +2,10 @@
 set -eu
 ledger=$1
 schema=$2
+if [ "${3:-}" = UltraLight ] && [ ! -s "$ledger" ];then
+ { echo 'PRAGMA page_size=1024;';cat "$schema"; } | sqlite3 -bail -cmd '.timeout 5000' "$ledger"
+ exit
+fi
 legacy=$(sqlite3 -bail -cmd '.timeout 5000' "$ledger" "SELECT count(*) FROM sqlite_master WHERE name='receipt' AND instr(sql,'BETWEEN 1 AND 20)')>0;")
 if [ "$legacy" = 0 ];then exec sqlite3 -bail -cmd '.timeout 5000' "$ledger" < "$schema";fi
 {

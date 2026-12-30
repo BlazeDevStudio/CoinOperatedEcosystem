@@ -90,9 +90,10 @@ function renderStatus(session, rate, slots) {
   lpb?.update();
 }
 function renderOffer(){
- const row=offers.get(byId('slot').value),[seconds,cents]=row?row.slice(1).map(Number):defaultOffer;
+ const row=offers.get(byId('slot').value),[seconds,cents,validity=0,quota=0]=row?row.slice(1).map(Number):defaultOffer;
  const price='₱'+(cents/100).toFixed(2),duration=seconds%60?seconds+' seconds':seconds/60+' minutes';
- byId('rate').textContent=price+' · '+duration;byId('rate-detail').textContent=(row?row[0]+': ':'')+price+' buys '+duration+'. Insert multiple coins, then tap Done.';
+ const terms=(validity?' Valid for '+(validity/3600)+' hours from your first coin.':'')+(quota?' '+(quota/1048576)+' MiB per pulse.':'');
+ byId('rate').textContent=price+' · '+duration;byId('rate-detail').textContent=(row?row[0]+': ':'')+price+' buys '+duration+'.'+terms+' Insert multiple coins, then tap Done.';
 }
 byId('slot').addEventListener('change',renderOffer);
 async function refresh() {
@@ -165,7 +166,7 @@ const coinSkin=new Map([byId('coin-panel'),byId('coin-panel').querySelector('.mo
 if(window.BlazeLPB)lpb=BlazeLPB.create({
  preview,
  skin:styles=>{for(const [node,original] of coinSkin){if(original===null)node.removeAttribute('style');else node.setAttribute('style',original);if(styles)for(const [key,value] of Object.entries(styles[node.matches('button')?'button':'card']))node.style.setProperty(key,value);}},
- model:()=>({remaining,paused,selected:byId('slot').value,quota:policySummary,blocked:policyBlock,seconds:defaultOffer[0],cents:defaultOffer[1],ip:byId('client-ip')?.textContent||'',mac:byId('client-mac')?.textContent||'',vouchers:!!byId('redeem'),slots:[...byId('slot').options].map(o=>{const r=offers.get(o.value);return {id:o.value,name:r?.[0]||o.text,seconds:Number(r?.[1]||defaultOffer[0]),cents:Number(r?.[2]||defaultOffer[1])};})}),
+ model:()=>({remaining,paused,selected:byId('slot').value,quota:policySummary,blocked:policyBlock,seconds:defaultOffer[0],cents:defaultOffer[1],ip:byId('client-ip')?.textContent||'',mac:byId('client-mac')?.textContent||'',vouchers:!!byId('redeem'),slots:[...byId('slot').options].map(o=>{const r=offers.get(o.value);return {id:o.value,name:r?.[0]||o.text,seconds:Number(r?.[1]||defaultOffer[0]),cents:Number(r?.[2]||defaultOffer[1]),validity:Number(r?.[3]||0),data:Number(r?.[4]||0)};})}),
  time:()=>{const n=Math.max(0,remaining-(paused?0:Math.floor((performance.now()-anchor)/1000)));return Math.floor(n/60)+':'+String(n%60).padStart(2,'0');},
  duration:n=>n%60?n+' seconds':n/60+' minutes',
  promotions:async()=>preview?[]:(await call('promotions'+(activeWindow?' '+activeWindow:''))).split('\n').filter(Boolean).map(r=>r.split('|')),

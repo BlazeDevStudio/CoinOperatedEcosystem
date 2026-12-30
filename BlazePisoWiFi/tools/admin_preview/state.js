@@ -19,14 +19,21 @@ function demand(condition,message){if(!condition)throw Error(message);}
 const customer=()=>station.sessions.find(s=>s.mac===demoMac);
 function customerPolicy(owner){return station.customerPolicies?.[owner]||{deadline:0,quota:0,used:0,up:0,down:0};}
 function policyRow(s){const p=customerPolicy(s.mac);return [s.mac,s.ip,p.deadline,p.quota,p.used,p.up,p.down,'simulated'].join('|');}
-function policyEligible(owner){const p=customerPolicy(owner);demand(!p.deadline||p.deadline*1000>Date.now(),'Session validity has ended. Contact the operator.');demand(!p.quota||p.used<p.quota,'Data allowance has been used. Contact the operator.');}
+function policyEligible(owner,validity=0,quota=0){const p=customerPolicy(owner);demand(validity>0||!p.deadline||p.deadline*1000>Date.now(),'Session validity has ended. Contact the operator.');demand(quota>0||!p.quota||p.used<p.quota,'Data allowance has been used. Contact the operator.');}
+function grantAccess(owner,validity,quota,stamp=Date.now()){
+ if(!validity&&!quota)return;station.customerPolicies??={};const p={...customerPolicy(owner)};
+ if(validity)p.deadline=Math.max(p.deadline,Math.floor(stamp/1000)+validity);
+ if(quota)p.quota=Math.max(p.quota,p.used)+quota;
+ station.customerPolicies[owner]=p;
+}
+function coinTerms(slot){return station.coinTerms?.[slot]||station.coinTerms?.default||[0,0];}
 function simulateTraffic(owner,upload,download,seconds){
  const s=station.sessions.find(s=>s.mac===owner);demand(s&&left(s)>0&&!s.held,'Customer is not authorized.');policyEligible(owner);
  const p=customerPolicy(owner),up=num(String(upload),0,1099511627776),down=num(String(download),0,1099511627776),elapsed=num(String(seconds),1,3600);
  const admittedUp=Math.min(up,p.up?p.up*1024*elapsed:up),admittedDown=Math.min(down,p.down?p.down*1024*elapsed:down),allowance=p.quota?Math.max(0,p.quota-p.used):Infinity;
  const passed=Math.min(admittedUp+admittedDown,allowance);if(p.quota){p.used+=passed;remember();}return {passed,blocked:up+down-passed};
 }
-function credit(n){const s=customer();if(s.held)s.held+=n;else s.end=Math.max(s.end,Date.now())+1000*n;}
+function credit(n){const s=customer();s.end=Math.max(s.end,Date.now())+1000*(n+s.held);s.held=0;}
 function changeAccount(body){
  const [a,current,old,name,pass]=body.split('\n');
  if(a==='accounts')return [actor,...users.keys()].join('\n');
@@ -45,7 +52,7 @@ function changeAccount(body){
 }
 async function mockAdmin(body){
  const operation=body.split(/[ \n]/)[0],role=station.roles?.[actor]||'admin';
- const reads=['whoami','summary','overview','appearance-get','coin-policy-get','chart','periods','history','daily','report-range','slot-details','collection-log','adjustment-log','customer-labels','controller-labels','voucher-ledger','vouchers','voucher-plans','bonus-list','bonus-log','session-policy-list','session-policy-log'];
+ const reads=['whoami','summary','overview','appearance-get','coin-policy-get','chart','periods','history','daily','report-range','slot-details','collection-log','adjustment-log','customer-labels','controller-labels','voucher-ledger','vouchers','voucher-plans','bonus-list','bonus-log','session-policy-list','session-policy-log','coin-terms'];
  const writes=['session-manage','customer-label-save','voucher','voucher-batch','voucher-policy-save','voucher-plan-issue'];
  demand(role==='admin'||reads.includes(operation)||(role==='operator'&&writes.includes(operation)),'This account does not have permission for that operation.');
 
@@ -55,6 +62,13 @@ async function mockAdmin(body){
  const [op,a,b]=body.split(' ');
  if(body==='accounts'||body.startsWith('accounts '))return changeAccount(body);
  switch(op){
+ case 'coin-terms':return ['default',...Object.keys(station.slots)].map(id=>[id,...coinTerms(id),id==='default'||station.coinTerms?.[id]?1:0].join('|')).join('\n');
+ case 'coin-terms-save':case 'coin-terms-reset':{
+  demand(a==='default'||Object.hasOwn(station.slots,a),'Unknown controller');station.coinTerms??={};
+  if(op==='coin-terms-reset'){demand(a!=='default','Cannot remove station default');delete station.coinTerms[a];}
+  else station.coinTerms[a]=[num(b,0,31536000),num(body.split(' ')[3],0,1073741824)];break;
+ }
+
  case 'session-policy-list':return station.sessions.map(policyRow).join('\n');
  case 'session-policy-log':return (station.customerPolicyLog||[]).slice().reverse().slice(0,200).map(r=>r.join('|')).join('\n');
  case 'session-policy-save':case 'session-policy-reset':{
@@ -72,9 +86,9 @@ async function mockAdmin(body){
  case 'voucher-plan-save':case 'voucher-plan-delete':case 'voucher-plan-issue':{
   demand(/^[A-Za-z0-9_-]{1,32}$/.test(a)&&!Object.hasOwn(Object.prototype,a),'Invalid template name');station.plans??={};
   if(op==='voucher-plan-delete'){delete station.plans[a];break;}
-  if(op==='voucher-plan-save'){demand(Object.keys(station.plans).length<20||Object.hasOwn(station.plans,a),'Keep up to twenty templates.');station.plans[a]=[num(b,1,2592000),num(body.split(' ')[3],0,3650),num(body.split(' ')[4],0,10000000)];break;}
-  demand(Object.hasOwn(station.plans,a),'Choose an existing voucher template.');const [seconds,days,cents]=station.plans[a];
-  const batch=await mockAdmin('voucher-batch '+seconds+' '+num(b,1,100));station.voucherPolicies??={};for(const row of batch.split('\n'))station.voucherPolicies[row.split('|')[0]]={expires:days?Math.floor(Date.now()/1000)+days*86400:0,cents,revoked:false};remember();return batch;
+  if(op==='voucher-plan-save'){demand(Object.keys(station.plans).length<20||Object.hasOwn(station.plans,a),'Keep up to twenty templates.');station.plans[a]=[num(b,1,2592000),num(body.split(' ')[3],0,3650),num(body.split(' ')[4],0,10000000),num(body.split(' ')[5]||'0',0,31536000),num(body.split(' ')[6]||'0',0,1099511627776)];break;}
+  demand(Object.hasOwn(station.plans,a),'Choose an existing voucher template.');const [seconds,days,cents,validity=0,quota=0]=station.plans[a];
+  const batch=await mockAdmin('voucher-batch '+seconds+' '+num(b,1,100));station.voucherPolicies??={};for(const row of batch.split('\n')){const code=row.split('|')[0];station.voucherPolicies[code]={expires:days?Math.floor(Date.now()/1000)+days*86400:0,cents,revoked:false};station.voucherTerms??={};station.voucherTerms[code]=[validity,quota];}remember();return batch;
  }
  case 'slot-rates':return Object.keys(station.slots).map(id=>[id,...(station.slotRates?.[id]||[station.seconds,station.cents]),station.slotRates?.[id]?1:0].join('|')).join('\n');
  case 'slot-rate-save':case 'slot-rate-reset':demand(Object.hasOwn(station.slots,a),'Unknown controller');station.slotRates??={};if(op==='slot-rate-reset')delete station.slotRates[a];else station.slotRates[a]=[num(b,1,86400),num(body.split(' ')[3],1,100000)];break;
@@ -87,7 +101,7 @@ async function mockAdmin(body){
   demand(!/[|\n\r\0]/.test(label),'Name cannot contain line breaks or |.');
   const key=op==='customer-label-save'?'customerLabels':'controllerLabels';station[key]??={};station[key][a]=label;break;
  }
- case 'voucher-ledger':return Object.entries(station.issued||{}).reverse().slice(0,500).map(([code,v])=>{const p=station.voucherPolicies?.[code]||{};return [code,v.seconds,v.status==='Used'?'Used':p.revoked?'Revoked':p.expires&&p.expires*1000<=Date.now()?'Expired':'Unused',v.used||'',p.expires||0,p.cents||0].join('|');}).join('\n');
+ case 'voucher-ledger':return Object.entries(station.issued||{}).reverse().slice(0,500).map(([code,v])=>{const p=station.voucherPolicies?.[code]||{};return [code,v.seconds,v.status==='Used'?'Used':p.revoked?'Revoked':p.expires&&p.expires*1000<=Date.now()?'Expired':'Unused',v.used||'',p.expires||0,p.cents||0,...(station.voucherTerms?.[code]||[0,0])].join('|');}).join('\n');
  case 'voucher-policy-save':{
   demand(/^[a-f0-9]{32}$/.test(a)&&station.issued?.[a]?.status==='Unused','Only an existing unused voucher can be changed.');
   const [,code,days,cents,revoked]=body.split(' ');demand(['0','1'].includes(revoked),'Invalid revoked flag');
@@ -167,15 +181,17 @@ async function mockAdmin(body){
 function guestCommand(action){
  const [op,arg]=action.split(' '),s=customer(),now=Date.now();
  if(op==='session-policy')return policyRow(s);
- if(['collect','resume','redeem'].includes(op))policyEligible(demoMac);
- if(op==='offers')return Object.keys(station.slots).map(id=>[id,station.controllerLabels?.[id]||id,...(coinWindow?.slot===id&&!coinWindow.done&&coinWindow.expires>Date.now()?[coinWindow.seconds,coinWindow.cents]:station.slotRates?.[id]||[station.seconds,station.cents])].join('|')).join('\n');
+ if(op==='resume')policyEligible(demoMac);
+ if(op==='collect')policyEligible(demoMac,...(coinWindow?.slot===arg&&!coinWindow.done&&coinWindow.expires>now?coinWindow.terms||[0,0]:coinTerms(arg)));
+ if(op==='redeem')policyEligible(demoMac,...(station.voucherTerms?.[arg]||[0,0]));
+ if(op==='offers')return Object.keys(station.slots).map(id=>[id,station.controllerLabels?.[id]||id,...(coinWindow?.slot===id&&!coinWindow.done&&coinWindow.expires>Date.now()?[coinWindow.seconds,coinWindow.cents]:station.slotRates?.[id]||[station.seconds,station.cents]),...(coinWindow?.slot===id&&!coinWindow.done&&coinWindow.expires>Date.now()?coinWindow.terms:coinTerms(id))].join('|')).join('\n');
  if(op==='promotions')return (arg?(coinWindow?.id===arg?coinWindow.bonuses||[]:[]):station.bonuses||[]).map(r=>r.join('|')).join('\n');
  if(op==='identity')return s.ip+'|'+s.mac;
  if(op==='status')return [left(s)+'|'+s.held,station.seconds+'|'+station.cents,...Object.keys(station.slots)].join('\n');
  if(op==='collect'){
   demand(Object.hasOwn(station.slots,arg),'Choose a sample slot.');
   if(coinWindow?.expires>now&&!coinWindow.done)return coinWindow.id;
-  coinWindow={id:'demo'+(++sequence),slot:arg,expires:now+(station.idle||60)*1000,cents:station.slotRates?.[arg]?.[1]||station.cents,seconds:station.slotRates?.[arg]?.[0]||station.seconds,done:false,pulses:0,bonuses:structuredClone(station.bonuses||[]),bonus:0};remember();return coinWindow.id;
+  coinWindow={id:'demo'+(++sequence),slot:arg,expires:now+(station.idle||60)*1000,cents:station.slotRates?.[arg]?.[1]||station.cents,seconds:station.slotRates?.[arg]?.[0]||station.seconds,done:false,pulses:0,terms:[...coinTerms(arg)],started:0,bonuses:structuredClone(station.bonuses||[]),bonus:0};remember();return coinWindow.id;
  }
  if(op==='finish'){if(coinWindow?.id===arg){coinWindow.done=true;station.ends??=[];station.ends.push([new Date().toLocaleString(),coinWindow.slot,'done']);remember();}return 'Done';}
  if(op==='collection-progress'){
@@ -184,15 +200,15 @@ function guestCommand(action){
  }
  if(op==='pulse'){
   demand(coinWindow&&!coinWindow.done&&coinWindow.expires>now,'Open a coin slot first.');
-  const n=num(arg||'1',1,255),w=coinWindow;w.pulses+=n;w.expires=now+(station.idle||60)*1000;credit(w.seconds*n);const bonus=Math.max(0,...(w.bonuses||[]).filter(r=>r[0]<=w.pulses*w.cents).map(r=>r[1]));credit(Math.max(0,bonus-(w.bonus||0)));w.bonus=bonus;if(bonus){station.bonusAwards??=[];const award={id:w.id,stamp:now,slot:w.slot,cents:w.pulses*w.cents,seconds:bonus},existing=station.bonusAwards.find(a=>a.id===w.id);if(existing)Object.assign(existing,award);else station.bonusAwards.push(award);}station.sales.push({slot:w.slot,stamp:now,pulses:n,cents:w.cents*n,seconds:w.seconds*n});
+  const n=num(arg||'1',1,255),w=coinWindow;w.pulses+=n;if(!w.started)w.started=now;grantAccess(demoMac,w.terms?.[0]||0,(w.terms?.[1]||0)*n,w.started);w.expires=now+(station.idle||60)*1000;credit(w.seconds*n);const bonus=Math.max(0,...(w.bonuses||[]).filter(r=>r[0]<=w.pulses*w.cents).map(r=>r[1]));credit(Math.max(0,bonus-(w.bonus||0)));w.bonus=bonus;if(bonus){station.bonusAwards??=[];const award={id:w.id,stamp:now,slot:w.slot,cents:w.pulses*w.cents,seconds:bonus},existing=station.bonusAwards.find(a=>a.id===w.id);if(existing)Object.assign(existing,award);else station.bonusAwards.push(award);}station.sales.push({slot:w.slot,stamp:now,pulses:n,cents:w.cents*n,seconds:w.seconds*n});
  }else if(op==='pause'){demand(!s.held&&left(s)>0,'No running session.');s.held=left(s);s.end=0;
  }else if(op==='resume'){demand(s.held,'No paused session.');s.end=now+s.held*1000;s.held=0;
- }else if(op==='redeem'){const code=Object.hasOwn(station.vouchers,arg)?arg:String(arg||'').toLowerCase();demand(Object.hasOwn(station.vouchers,code),'Voucher unavailable or already used.');const policy=station.voucherPolicies?.[code];demand(!policy?.revoked&&(!policy?.expires||policy.expires*1000>now),'Voucher unavailable or expired.');credit(station.vouchers[code]);delete station.vouchers[code];if(station.issued?.[code])Object.assign(station.issued[code],{status:"Used",used:demoMac});}
+ }else if(op==='redeem'){const code=Object.hasOwn(station.vouchers,arg)?arg:String(arg||'').toLowerCase();demand(Object.hasOwn(station.vouchers,code),'Voucher unavailable or already used.');const policy=station.voucherPolicies?.[code];demand(!policy?.revoked&&(!policy?.expires||policy.expires*1000>now),'Voucher unavailable or expired.');credit(station.vouchers[code]);grantAccess(demoMac,...(station.voucherTerms?.[code]||[0,0]));delete station.vouchers[code];if(station.issued?.[code])Object.assign(station.issued[code],{status:"Used",used:demoMac});}
  else throw Error('Unknown demo action.');
  remember();refresh();return op==='redeem'?'Voucher applied':op==='pulse'?'Demo coin received':'Session updated';
 }
 
-const backupFields=['seconds','cents','slots','slotRates','customerLabels','controllerLabels','plans','bonuses','idle','appearance','band','theme'];
+const backupFields=['seconds','cents','slots','slotRates','customerLabels','controllerLabels','plans','bonuses','idle','appearance','band','theme','coinTerms'];
 function mockBackup(){const settings={slotRates:{},customerLabels:{},controllerLabels:{},plans:{},bonuses:[],idle:60,appearance:['#087da4','#12273c','#eef4fa','comfortable']};for(const key of backupFields)if(station[key]!==undefined)settings[key]=structuredClone(station[key]);return {format:'blaze-preview-settings-1',settings};}
 function validateMockBackup(data){
  const object=v=>v&&typeof v==='object'&&!Array.isArray(v),integer=(n,min,max)=>Number.isInteger(n)&&n>=min&&n<=max;
@@ -201,7 +217,8 @@ function validateMockBackup(data){
  demand(object(s.slots)&&Object.entries(s.slots).every(([id,mode])=>/^[A-Za-z0-9_-]{1,32}$/.test(id)&&!Object.hasOwn(Object.prototype,id)&&station.slots[id]===mode),'Controller mappings differ. Restore on the matching station.');
  for(const key of ['customerLabels','controllerLabels'])if(s[key]!==undefined)demand(object(s[key])&&Object.entries(s[key]).every(([id,label])=>(key==='customerLabels'?/^([0-9a-f]{2}:){5}[0-9a-f]{2}$/.test(id):Object.hasOwn(s.slots,id))&&typeof label==='string'&&new TextEncoder().encode(label).length<=192&&!/[|\n\r\0]/.test(label)),'Invalid display names.');
  if(s.slotRates!==undefined)demand(object(s.slotRates)&&Object.entries(s.slotRates).every(([id,v])=>Object.hasOwn(s.slots,id)&&Array.isArray(v)&&v.length===2&&integer(v[0],1,86400)&&integer(v[1],1,100000)),'Invalid controller rates.');
- if(s.plans!==undefined)demand(object(s.plans)&&Object.keys(s.plans).length<=20&&Object.entries(s.plans).every(([id,v])=>/^[A-Za-z0-9_-]{1,32}$/.test(id)&&!Object.hasOwn(Object.prototype,id)&&Array.isArray(v)&&v.length===3&&integer(v[0],1,2592000)&&integer(v[1],0,3650)&&integer(v[2],0,10000000)),'Invalid voucher templates.');
+ if(s.plans!==undefined)demand(object(s.plans)&&Object.keys(s.plans).length<=20&&Object.entries(s.plans).every(([id,v])=>/^[A-Za-z0-9_-]{1,32}$/.test(id)&&!Object.hasOwn(Object.prototype,id)&&Array.isArray(v)&&(v.length===3||v.length===5)&&(!v[3]||integer(v[3],0,31536000))&&(!v[4]||integer(v[4],0,1099511627776))&&integer(v[0],1,2592000)&&integer(v[1],0,3650)&&integer(v[2],0,10000000)),'Invalid voucher templates.');
+ if(s.coinTerms!==undefined)demand(object(s.coinTerms)&&Object.entries(s.coinTerms).every(([id,v])=>(id==='default'||Object.hasOwn(s.slots,id))&&Array.isArray(v)&&v.length===2&&integer(v[0],0,31536000)&&integer(v[1],0,1073741824)),'Invalid coin terms.');
  if(s.bonuses!==undefined)demand(Array.isArray(s.bonuses)&&s.bonuses.length<=10&&s.bonuses.every((r,i)=>Array.isArray(r)&&r.length===2&&integer(r[0],1,10000000)&&integer(r[1],1,2592000)&&(!i||(r[0]>s.bonuses[i-1][0]&&r[1]>=s.bonuses[i-1][1]))),'Invalid bonus tiers.');
  if(s.idle!==undefined)demand(integer(s.idle,30,600),'Invalid inactivity window.');
  if(s.appearance!==undefined)demand(Array.isArray(s.appearance)&&s.appearance.length===4&&s.appearance.slice(0,3).every(c=>/^#[a-f0-9]{6}$/i.test(c))&&['compact','comfortable'].includes(s.appearance[3]),'Invalid appearance.');
