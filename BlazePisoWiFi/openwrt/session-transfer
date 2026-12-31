@@ -6,7 +6,7 @@ umask 077
 actor=${REMOTE_USER:-root-tunnel};valid "$actor" '^[A-Za-z0-9_.-]{1,32}$' || exit 1
 fail() { echo "$*";exit 1; }
 candidates() {
- ip neigh show dev "$(guest)" | awk '{m="";for(i=1;i<NF;i++)if($i=="lladdr")m=tolower($(i+1));if(m!=""&&$0!~/FAILED|INCOMPLETE/)print m"|"$1}' | sort -u
+ guest_neighbors | awk '{m="";for(i=1;i<NF;i++)if($i=="lladdr")m=tolower($(i+1));if(m!=""&&$0!~/FAILED|INCOMPLETE/)print m"|"$1}' | sort -u
 }
 op=${1:-};shift || true
 case "$op" in candidates)candidates;exit;;history)db "SELECT datetime(stamp,'unixepoch','localtime'),source,destination,seconds,actor FROM session_transfer ORDER BY seq DESC LIMIT 100";exit;;esac

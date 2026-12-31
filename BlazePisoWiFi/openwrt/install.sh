@@ -172,6 +172,8 @@ fi
 if [ -d "$lib" ];then /etc/init.d/blazepiso stop; [ ! -d "$prior" ] || { echo 'Retained previous version requires repair';exit 1; };mv "$lib" "$prior";fi
 mv "$staged" "$lib"
 cp "$lib/service" /etc/init.d/blazepiso;chmod 755 /etc/init.d/blazepiso
+# Guard every managed guest link even if the gate process stops.
+printf '%s\n' 'iifname { "br-blazeguest", "br-bpv*" } meta mark & 0x00400000 == 0 drop' > "$state/forward-guard.nft"
 sh "$lib/web-access"
 uci set "firewall.bpz_web.dest_port=8088 8448"
 fw4 check

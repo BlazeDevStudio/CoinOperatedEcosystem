@@ -19,7 +19,7 @@ settle() {
  if nft list table inet "$table" >/dev/null 2>&1;then
   freeze || return 1
   if [ -f "$runtime/$owner" ];then
-   read -r oldrev oldip oldquota oldreserved < "$runtime/$owner"
+   read -r oldrev oldip oldquota oldreserved oldiface < "$runtime/$owner"
    if [ "$oldquota" != 0 ];then
     observed=$(used_now);uint0 "$observed" 9007199254740991 || return 1
     [ "$observed" -le "$oldreserved" ] || observed=$oldreserved
@@ -56,10 +56,11 @@ NFT
 ensure() {
  owner=$1;address=$2;valid_until=$3;quota=$4;used=$5;upload=$6;download=$7;revision=$8
  mac_ok "$owner" && ip_ok "$address" || return 1
+ iface=$(guest_link "$address");valid "$iface" '^[a-zA-Z0-9_.-]{1,15}$' || return 1
  table=$(table_for "$owner");reserved=$used
  if [ -f "$runtime/$owner" ] && nft list table inet "$table" >/dev/null 2>&1;then
-  read -r oldrev oldip oldquota oldreserved < "$runtime/$owner"
-  if [ "$oldrev" = "$revision" ] && [ "$oldip" = "$address" ] && [ "$oldquota" = "$quota" ];then
+  read -r oldrev oldip oldquota oldreserved oldiface < "$runtime/$owner"
+  if [ "$oldrev" = "$revision" ] && [ "$oldip" = "$address" ] && [ "$oldquota" = "$quota" ] && [ "$oldiface" = "$iface" ];then
    if [ "$quota" = 0 ];then return 0;fi
    observed=$(used_now);uint0 "$observed" 9007199254740991 || return 1
    # Preserve quota objects and bandwidth buckets across ordinary service restarts.
@@ -79,7 +80,7 @@ ensure() {
  render >> "$rules" || return 1
  if ! nft -c -f "$rules" || ! nft -f "$rules";then rm -f "$rules";return 1;fi
  rm -f "$rules"
- printf '%s %s %s %s\n' "$revision" "$address" "$quota" "$reserved" > "$runtime/$owner.new" || return 1
+ printf '%s %s %s %s %s\n' "$revision" "$address" "$quota" "$reserved" "$iface" > "$runtime/$owner.new" || return 1
  mv "$runtime/$owner.new" "$runtime/$owner" || return 1
 }
 op=${1:-};shift || true
@@ -104,7 +105,7 @@ case "$op" in
   for statefile in "$runtime"/*;do
    [ -f "$statefile" ] || continue;owner=${statefile##*/};mac_ok "$owner" || continue
    address=$(db "SELECT ip FROM session WHERE owner='$owner' AND until_at>unixepoch() AND paused=0 AND NOT EXISTS(SELECT 1 FROM session_policy WHERE owner='$owner' AND valid_until>0 AND valid_until<=unixepoch())")
-   currentmac='';if [ -n "$address" ];then currentmac=$(ip neigh show "$address" dev "$iface" | awk '{for(i=1;i<NF;i++)if($i=="lladdr"){print tolower($(i+1));exit}}');fi
+   currentmac='';if [ -n "$address" ];then currentmac=$(guest_neighbors "$address" | awk '{for(i=1;i<NF;i++)if($i=="lladdr"){print tolower($(i+1));exit}}');fi
    if [ -z "$address" ] || { [ -n "$currentmac" ] && [ "$currentmac" != "$owner" ]; };then
     table=$(table_for "$owner");settle;nft delete table inet "$table" 2>/dev/null || true
    fi
@@ -112,14 +113,14 @@ case "$op" in
   rows=$(db 'SELECT s.owner,s.ip,p.valid_until,p.quota_bytes,p.used_bytes,p.upload_kib,p.download_kib,p.revision FROM session_policy p JOIN session s ON s.owner=p.owner WHERE s.until_at>unixepoch() AND s.paused=0 AND (p.valid_until=0 OR p.valid_until>unixepoch())')
   printf '%s\n' "$rows" | while IFS='|' read -r owner address deadline quota used upload download revision;do
    [ -n "$owner" ] || continue
-   currentmac=$(ip neigh show "$address" dev "$iface" | awk '{for(i=1;i<NF;i++)if($i=="lladdr"){print tolower($(i+1));exit}}')
+   currentmac=$(guest_neighbors "$address" | awk '{for(i=1;i<NF;i++)if($i=="lladdr"){print tolower($(i+1));exit}}')
    [ -z "$currentmac" ] || [ "$currentmac" = "$owner" ] || continue
    ensure "$owner" "$address" "$deadline" "$quota" "$used" "$upload" "$download" "$revision" || exit 1
   done
   auth=$(db "SELECT s.ip,s.owner,min(5,s.until_at-unixepoch(),CASE WHEN coalesce(p.valid_until,0)=0 THEN 5 ELSE p.valid_until-unixepoch() END),coalesce(p.quota_bytes,0) FROM session s LEFT JOIN session_policy p ON p.owner=s.owner WHERE s.until_at>unixepoch() AND s.paused=0 AND (coalesce(p.valid_until,0)=0 OR p.valid_until>unixepoch())")
   printf '%s\n' "$auth" | while IFS='|' read -r address owner ttl quota;do
    [ -n "$owner" ] || continue
-   currentmac=$(ip neigh show "$address" dev "$iface" | awk '{for(i=1;i<NF;i++)if($i=="lladdr"){print tolower($(i+1));exit}}')
+   currentmac=$(guest_neighbors "$address" | awk '{for(i=1;i<NF;i++)if($i=="lladdr"){print tolower($(i+1));exit}}')
    [ -z "$currentmac" ] || [ "$currentmac" = "$owner" ] || continue
    if [ "$quota" != 0 ];then table=$(table_for "$owner");observed=$(used_now);uint0 "$observed" 9007199254740991 || exit 1;[ "$observed" -lt "$quota" ] || continue;fi
    printf '%s|%s|%s\n' "$address" "$owner" "$ttl"
@@ -135,7 +136,7 @@ case "$op" in
    if [ "$quota" != 0 ];then
     state=reserved
     if [ -f "$runtime/$owner" ];then
-     read -r oldrev oldip oldquota oldreserved < "$runtime/$owner"
+     read -r oldrev oldip oldquota oldreserved oldiface < "$runtime/$owner"
      if [ "$oldrev" = "$revision" ];then observed=$(used_now || true);if uint0 "$observed" 9007199254740991;then used=$observed;[ "$used" -le "$oldreserved" ] || used=$oldreserved;state=live;fi;fi
     fi
    fi

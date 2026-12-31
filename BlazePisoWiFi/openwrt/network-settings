@@ -20,8 +20,8 @@ devname() { valid "$1" '^[A-Za-z0-9_.-]{1,15}$'; }
 uint() { valid "$1" '^(0|[1-9][0-9]{0,5})$' && [ "$1" -ge "$2" ] && [ "$1" -le "$3" ]; }
 ipvalid() { printf '%s\n' "$1" | awk -F. 'NF!=4{exit 1}{for(i=1;i<=4;i++)if($i!~/^[0-9]+$/||length($i)>3||$i>255||($i~/^0/&&length($i)>1))exit 1;if($1==0||$1==127||$1>=224)exit 1}'; }
 cleantext() { [ "${#1}" -le "$2" ] && ! printf '%s' "$1" | grep -q '[[:cntrl:]]'; }
-hashes() { for file in network wireless blazepiso;do if [ -f "/etc/config/$file" ];then sha256sum "/etc/config/$file";fi;done; }
-quietconfig() { for c in network wireless blazepiso;do [ -z "$(uci -q changes "$c")" ] || fail "Save or discard pending OpenWrt $c changes first.";done; }
+hashes() { for file in network wireless blazepiso dhcp firewall;do if [ -f "/etc/config/$file" ];then sha256sum "/etc/config/$file";fi;done; }
+quietconfig() { for c in network wireless blazepiso dhcp firewall;do [ -z "$(uci -q changes "$c")" ] || fail "Save or discard pending OpenWrt $c changes first.";done; }
 cfg() { uci -c "$review/after" -t "$review/delta" "$@"; }
 cg() { cfg -q get "$1" 2>/dev/null || :; }
 put() { cfg set "$1=$2"; }
@@ -61,6 +61,8 @@ vlan_json() {
  s=$1;role=$(get network.$s.blaze_role)
  [ "$(get network.$s)" = bridge-vlan ] || [ "$(get network.$s.type)" = 8021q ] || return 0
  json_add_object '';json_add_string id "$s";json_add_string role "${role:-existing}"
+ vid=$(get network.$s.vlan);[ -n "$vid" ] || vid=$(get network.$s.vid)
+ json_add_string subnet "$(get network.bpn$vid.ipaddr)"
  json_add_boolean managed "$([ -n "$role" ] && echo 1 || echo 0)"
  for f in vid vlan device ifname ports;do json_add_string "$f" "$(get network.$s.$f)";done
  json_close_object
@@ -200,12 +202,74 @@ vendo_edit() {
  printf '%s\n' "$slot" > "$review/vendo"
  echo "Controller $slot: customer VLAN $vid (0 means any guest link). This restricts opening new purchases; existing credit and pending receipts are preserved. The controller itself keeps its current server connection."
 }
+subnet_edit() {
+ jfield vid;jfield address
+ uint "$vid" 2 4094 && [ "$(cg network.bpv$vid.blaze_role)" = guest ] || fail 'Select an existing guest VLAN.'
+ ipvalid "$address" || fail 'Enter a private gateway address.'
+ printf '%s\n' "$address" | awk -F. '$4!=1{exit 1}!($1==10||($1==172&&$2>=16&&$2<=31)||($1==192&&$2==168)){exit 1}' || fail 'Use a private /24 gateway ending in .1.'
+ [ -z "$(cg network.bpn$vid)" ] || [ "$(cg network.bpn$vid.blaze_subnet)" = 1 ] || fail 'This VLAN interface is managed outside this editor.'
+ [ -z "$(cg network.bpvb$vid)" ] || [ "$(cg network.bpn$vid.blaze_subnet)" = 1 ] || fail 'Bridge name already used.'
+ touch "$review/idle-required"
+ # Reject overlap with configured IPv4 networks and live routes, including broad routes.
+ routes=$(ip -4 route show | awk -v own="br-bpv$vid" '$1!="default"&&$1~/^[0-9]+\./{skip=0;for(i=1;i<NF;i++)if($i=="dev"&&$(i+1)==own)skip=1;if(!skip)print $1}')
+ for sec in $(uci show network | sed -n 's/^network\.\([^.=]*\)=interface$/\1/p');do
+  [ "$sec" != bpn$vid ] || continue
+  a=$(get network.$sec.ipaddr);m=$(get network.$sec.netmask)
+  [ -z "$a" ] || { for addr in $a;do case "$addr" in */*)routes="$routes $addr";;*)routes="$routes $addr/${m:-255.255.255.0}";;esac;done; }
+ done
+ for cidr in $routes;do
+  awk -v candidate="$address" -v existing="$cidr" 'BEGIN{split(candidate,a,".");split(existing,x,"/");split(x[1],b,".");if(x[2]~/\./){split(x[2],m,".");bits=0;for(i=1;i<=4;i++){v=m[i]+0;while(v>0){bits+=v%2;v=int(v/2)}}}else bits=x[2]==""?32:x[2]+0;if(bits>24)bits=24;aa=0;bb=0;for(i=1;i<=4;i++){aa=aa*256+a[i];bb=bb*256+b[i]}block=2^(32-bits);exit int(aa/block)==int(bb/block)?1:0}' || fail 'The requested subnet overlaps an existing network or route.'
+ done
+ parent=$(cg network.bpv$vid.device);[ -n "$parent" ] || parent=$(cg network.bpv$vid.ifname)
+ cfg -q del_list "network.bpzdev.ports=$parent.$vid" || :
+ put network.bpvb$vid device;put network.bpvb$vid.type bridge;put network.bpvb$vid.name "br-bpv$vid";put network.bpvb$vid.bridge_empty 1;del network.bpvb$vid.ports;cfg add_list "network.bpvb$vid.ports=$parent.$vid"
+ put network.bpn$vid interface;put network.bpn$vid.device "br-bpv$vid";put network.bpn$vid.proto static;put network.bpn$vid.ipaddr "$address";put network.bpn$vid.netmask 255.255.255.0;put network.bpn$vid.blaze_subnet 1
+ put dhcp.bpn$vid dhcp;put dhcp.bpn$vid.interface bpn$vid;put dhcp.bpn$vid.start 50;put dhcp.bpn$vid.limit 150;put dhcp.bpn$vid.leasetime 1h
+ [ "$(cg firewall.bpz)" = zone ] || fail 'Guest firewall zone is missing.'
+ cfg -q del_list "firewall.bpz.network=bpn$vid" || :;cfg add_list "firewall.bpz.network=bpn$vid"
+ cfg -q del_list "firewall.bpz.device=br-bpv$vid" || :;cfg add_list "firewall.bpz.device=br-bpv$vid"
+ echo "VLAN $vid: dedicated $address/24, DHCP .50-.199, one-hour leases. Other guest subnets are blocked at the routed firewall. Existing customer leases must renew."
+}
+hybrid_edit() {
+ jfield parent;jfield native
+ touch "$review/idle-required"
+ devname "$parent" && uint "$native" 1 4094 || fail 'Select a bridge and native VLAN ID.'
+ [ -d "$netroot/$parent/bridge" ] && [ "$(cat "$netroot/$parent/bridge/vlan_filtering")" = 0 ] || fail 'Select an existing unfiltered bridge.'
+ case "$parent" in br-blazeguest|br-bpv*|br-bph*)fail 'Do not convert a guest bridge.';;esac
+ ! uci show network | grep -q '=switch$' || fail 'Legacy switches require native configuration.'
+ for sec in $(uci show network | sed -n 's/^network\.\([^.=]*\)=bridge-vlan$/\1/p');do [ "$(get network.$sec.device)" != "$parent" ] || fail 'Existing VLAN rows require native review.';done
+ bridge_section=''
+ for sec in $(uci show network | sed -n 's/^network\.\([^.=]*\)=device$/\1/p');do
+  [ "$(get network.$sec.name)" != "$parent" ] || bridge_section=$sec
+  [ "$(get network.$sec.ifname)" != "$parent" ] || fail 'Existing VLAN children require native review.'
+ done
+ devname "$parent.$native" || fail 'Bridge name is too long for this native VLAN.'
+ [ ! -e "$netroot/$parent.$native" ] || fail 'Native VLAN device already exists.'
+ # Do not silently change custom firewall/DHCP device references.
+ for package in firewall dhcp;do
+  ! uci -q show "$package" | grep -F "'$parent'" >/dev/null || fail 'Custom physical bridge references require native OpenWrt review first.'
+ done
+ [ -n "$bridge_section" ] && [ "$(cg network.$bridge_section.type)" = bridge ] || fail 'A named bridge device definition is required.'
+ ports=$(cg network.$bridge_section.ports);[ -n "$ports" ] || fail 'No configured physical bridge ports.'
+ for name in bph$native bphb$native;do [ -z "$(cg network.$name)" ] || fail 'Native VLAN profile name is already used.';done
+ put network.bph$native bridge-vlan;put network.bph$native.device "$parent";put network.bph$native.vlan "$native";put network.bph$native.local 1
+ for port in $ports;do devname "$port" && [ -e "$netroot/$parent/brif/$port" ] || fail 'Bridge port membership changed.';cfg add_list "network.bph$native.ports=$port:u*";done
+ put network.$bridge_section.vlan_filtering 1
+ put network.bphb$native device;put network.bphb$native.type bridge;put network.bphb$native.name "br-bph$native";put network.bphb$native.bridge_empty 1;cfg add_list "network.bphb$native.ports=$parent.$native"
+ # Preserve logical LAN/WAN interfaces and DHCP/firewall names. The native bridge
+ # also accepts their dynamically attached Wi-Fi APs, outside the tagged trunk.
+ for sec in $(uci show network | sed -n 's/^network\.\([^.=]*\)=interface$/\1/p');do
+  [ "$(cg network.$sec.device)" != "$parent" ] || put network.$sec.device "br-bph$native"
+ done
+ [ "$(cg blazepiso.main.upstream)" != "$parent" ] || put blazepiso.main.upstream "br-bph$native"
+ echo "Convert $parent to a hybrid bridge. Existing physical ports remain untagged on native VLAN $native. Existing LAN/WAN interfaces and their DHCP settings move to br-bph$native with addresses retained. Add separate tagged guest VLANs after confirming connectivity."
+}
 vlan_edit() {
  jfield vid;jfield parent;jfield role;jfield ports
  uint "$vid" 2 4094 && devname "$parent" || fail 'Select VLAN ID 2-4094 and a detected parent.'
  [ -e "$netroot/$parent" ] && [ ! -d "$netroot/$parent/wireless" ] || fail 'Parent device is unavailable.'
  [ ! -e "$netroot/$parent/master" ] || fail 'Use the VLAN-filtered bridge, not one of its enslaved ports.'
- case "$parent" in lo|phy*|wlan*|br-blazeguest|br-bpv*|*.*)fail 'This device cannot be used as a VLAN trunk.';;esac
+ case "$parent" in lo|phy*|wlan*|br-blazeguest|br-bpv*|br-bph*|*.*)fail 'This device cannot be used as a VLAN trunk.';;esac
  case "$role" in ap|guest);;*)fail 'Select external AP bridge or PisoWiFi guest trunk.';;esac
  sid=bpv$vid;child=$parent.$vid;devname "$child" || fail 'Parent name is too long for this VLAN ID.'
  [ -z "$(cg network.$sid)" ] && [ ! -e "$netroot/$child" ] || fail 'This VLAN already exists; it was not overwritten.'
@@ -217,7 +281,7 @@ vlan_edit() {
   for s in $(uci show network | sed -n 's/^network\.\([^.=]*\)=bridge-vlan$/\1/p');do [ "$(get network.$s.device):$(get network.$s.vlan)" != "$parent:$vid" ] || fail 'VLAN ID already configured on this bridge.';done
  else
   ! uci show network | grep -q '=switch$' || fail 'This legacy switch needs native OpenWrt switch-port VLAN configuration first.'
-  [ ! -d "$netroot/$parent/bridge" ] || fail 'Enable bridge VLAN filtering in native OpenWrt first; Blaze does not rewrite an existing bridge layout.'
+  [ ! -d "$netroot/$parent/bridge" ] || fail 'Use Prepare hybrid bridge first, then confirm connectivity before adding tagged VLANs.'
   [ -z "$ports" ] || fail 'Port selection is only for VLAN-filtered bridges.'
   put network.$sid device;put network.$sid.type 8021q;put network.$sid.ifname "$parent";put network.$sid.vid "$vid";put network.$sid.name "$child"
  fi
@@ -227,7 +291,7 @@ vlan_edit() {
   cfg add_list "network.bpzdev.ports=$child"
  else
   [ -z "$(cg network.bpvb$vid)" ] && [ -z "$(cg network.bpn$vid)" ] || fail 'VLAN network name is already in use.'
-  put network.bpvb$vid device;put network.bpvb$vid.type bridge;put network.bpvb$vid.name "br-bpv$vid";put network.bpvb$vid.bridge_empty 1;cfg add_list "network.bpvb$vid.ports=$child"
+  put network.bpvb$vid device;put network.bpvb$vid.type bridge;put network.bpvb$vid.name "br-bpv$vid";put network.bpvb$vid.bridge_empty 1;del network.bpvb$vid.ports;cfg add_list "network.bpvb$vid.ports=$child"
   put network.bpn$vid interface;put network.bpn$vid.device "br-bpv$vid";put network.bpn$vid.proto none
  fi
  echo "Add VLAN $vid on $parent ($ports tagged), role $role. Existing VLANs and untagged port assignments remain unchanged. AP mode creates bpn$vid without an IP or DHCP server; bind an SSID to it. The far end must carry the same VLAN ID."
@@ -240,11 +304,14 @@ remove_edit() {
   for s in $(uci show wireless | sed -n 's/^wireless\.\([^.=]*\)=wifi-iface$/\1/p');do for net in $(get wireless.$s.network);do [ "$net" != bpn$vid ] || fail 'Remove or rebind its SSIDs before removing the VLAN.';done;done
   parent=$(cg network.$id.device);[ -n "$parent" ] || parent=$(cg network.$id.ifname)
   cfg -q del_list "network.bpzdev.ports=$parent.$vid" 2>/dev/null || :
+  cfg -q del_list "firewall.bpz.network=bpn$vid" || :;cfg -q del_list "firewall.bpz.device=br-bpv$vid" || :;del dhcp.bpn$vid
   del network.$id;del network.bpvb$vid;del network.bpn$vid;echo "Remove only Blaze VLAN $vid and its AP bridge, retaining other VLANs.";;
  *)fail 'Only Blaze-created VLANs and SSIDs can be removed here.';;esac
 }
 reload_network() {
+ /etc/init.d/firewall reload >/dev/null 2>&1 || return 1
  ubus call network reload >/dev/null 2>&1 || return 1
+ /etc/init.d/dnsmasq restart >/dev/null 2>&1 || return 1
  if [ -f /etc/blazepiso/owned ];then /etc/init.d/blazepiso restart >/dev/null 2>&1 || return 1;fi
 }
 prune_snapshots() {
@@ -257,7 +324,8 @@ prune_snapshots() {
 }
 restore() {
  [ -d "$state/before" ] || return 0
- for f in network wireless blazepiso;do
+ for f in network wireless blazepiso dhcp firewall;do
+  [ ! -f "$state/before/$f.absent" ] || rm -f "/etc/config/$f"
   [ ! -f "$state/before/$f" ] || { cp "$state/before/$f" "/etc/config/.bp-restore-$f";mv "/etc/config/.bp-restore-$f" "/etc/config/$f"; }
  done
  mv "$state" "$data/network-last-rollback-$(date +%s)-$$"
@@ -298,10 +366,13 @@ case "$op" in
    slot=$(cat "$review/vendo")
    [ "$(sqlite3 "$data/ledger.db" "SELECT count(*) FROM slot WHERE id='$slot' AND target IS NOT NULL AND until_at>=unixepoch()-8")" = 0 ] || fail 'A coin purchase started after review. Finish it first.'
   fi
+  if [ -f "$review/idle-required" ] && [ -f "$data/ledger.db" ];then
+   [ "$(sqlite3 "$data/ledger.db" "SELECT count(*) FROM slot WHERE target IS NOT NULL AND until_at>=unixepoch()-8")" = 0 ] || fail 'Finish active coin purchases before changing the network.'
+  fi
   quietconfig;hashes > "$review/current";cmp -s "$review/baseline" "$review/current" || fail 'Network changed since review. Reload and review again.'
   mkdir -p "$state/before";cp "$review/token" "$state/token";echo $(($(date +%s)+120)) > "$state/expires"
-  for f in network wireless blazepiso;do
-   if [ -f "$review/after/$f" ] && ! cmp -s "$review/before/$f" "$review/after/$f";then cp "$review/before/$f" "$state/before/$f";echo "$f" >> "$state/affected";fi
+  for f in network wireless blazepiso dhcp firewall;do
+   if [ -f "$review/after/$f" ] && ! cmp -s "$review/before/$f" "$review/after/$f";then if [ -f "$review/before/$f" ];then cp "$review/before/$f" "$state/before/$f";else touch "$state/before/$f.absent";fi;echo "$f" >> "$state/affected";fi
   done
   [ -s "$state/affected" ] || { rm -rf "$state";fail 'These settings are already saved; no changes to apply.'; }
   trap 'restore' EXIT
@@ -314,12 +385,12 @@ case "$op" in
   [ ! -d "$state" ] || fail 'Confirm or revert the pending network change first.'
   quietconfig
   rm -rf "$review";mkdir -p "$review/after" "$review/before" "$review/delta"
-  for f in network wireless blazepiso;do [ ! -f "/etc/config/$f" ] || { cp "/etc/config/$f" "$review/before/$f";cp "/etc/config/$f" "$review/after/$f"; };done
+  for f in network wireless blazepiso dhcp firewall;do [ ! -f "/etc/config/$f" ] || { cp "/etc/config/$f" "$review/before/$f";cp "/etc/config/$f" "$review/after/$f"; };done
   hashes > "$review/baseline"
   request=$(cat);[ "${#request}" -le 4096 ] || fail 'Network request too large.'
   json_load "$request" || fail 'Invalid network request.';jfield kind
-  case "$kind" in vendo)summary=$(vendo_edit);;lan)summary=$(lan_edit);;wifi)summary=$(wifi_edit);;radio)summary=$(radio_edit);;wan)summary=$(wan_edit);;vlan)summary=$(vlan_edit);;remove)summary=$(remove_edit);;*)fail 'Unknown network change.';;esac
-  for f in network wireless blazepiso;do [ ! -f "$review/after/$f" ] || cfg commit "$f";done
+  case "$kind" in subnet)summary=$(subnet_edit);;hybrid)summary=$(hybrid_edit);;vendo)summary=$(vendo_edit);;lan)summary=$(lan_edit);;wifi)summary=$(wifi_edit);;radio)summary=$(radio_edit);;wan)summary=$(wan_edit);;vlan)summary=$(vlan_edit);;remove)summary=$(remove_edit);;*)fail 'Unknown network change.';;esac
+  for f in network wireless blazepiso dhcp firewall;do [ ! -f "$review/after/$f" ] || cfg commit "$f";done
   token=$(hexdump -n 16 -e '16/1 "%02x"' /dev/urandom);printf '%s' "$token" > "$review/token";echo $(($(date +%s)+600)) > "$review/expires"
   json_init;json_add_string token "$token";json_add_string summary "$summary";json_dump;;
  *)fail 'Unknown network operation.';;

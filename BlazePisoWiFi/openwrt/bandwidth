@@ -8,17 +8,18 @@ read -r total client < "$file"
 for n in "$total" "$client";do [ "$n" = 0 ] || uint "$n" 1000000 || exit 1;done
 [ "$(cat "$BP_HOME/edition")" = Full ] || client=0
 iface=$(guest);valid "$iface" '^[a-zA-Z0-9_.-]{1,15}$' || exit 1
+members='';for dev in $(guest_interfaces);do valid "$dev" '^[a-zA-Z0-9_.-]{1,15}$' || exit 1;members="$members\"$dev\",";done;members=${members%,}
 rules=$(mktemp);trap 'rm -f "$rules"' EXIT
 {
  if nft list table inet blazepiso_bw >/dev/null 2>&1;then echo 'delete table inet blazepiso_bw';fi
  echo 'table inet blazepiso_bw { chain limits { type filter hook forward priority -4; policy accept;'
  if [ "$total" != 0 ];then
-  echo "iifname \"$iface\" limit rate over $total kbytes/second drop"
-  echo "oifname \"$iface\" limit rate over $total kbytes/second drop"
+  echo "iifname { $members } limit rate over $total kbytes/second drop"
+  echo "oifname { $members } limit rate over $total kbytes/second drop"
  fi
  if [ "$client" != 0 ];then
-  echo "iifname \"$iface\" meter upload { ip saddr timeout 1m limit rate over $client kbytes/second } drop"
-  echo "oifname \"$iface\" meter download { ip daddr timeout 1m limit rate over $client kbytes/second } drop"
+  echo "iifname { $members } meter upload { ip saddr timeout 1m limit rate over $client kbytes/second } drop"
+  echo "oifname { $members } meter download { ip daddr timeout 1m limit rate over $client kbytes/second } drop"
  fi
  printf '%s\n' '}' '}'
 } > "$rules"

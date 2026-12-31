@@ -1,10 +1,16 @@
-# Blaze PisoWiFi 0.7.0-lab.20
+# Blaze PisoWiFi 0.7.0-lab.21
 
 
+
+## Lab.21 separate vendo DHCP and hybrid LAN/WAN
+
+**Sub-vendos → Vendo DHCP subnet** creates or edits a private `/24` for each guest VLAN, with its own DHCP range and shared paid-access, quota and bandwidth enforcement. Bind a vendo to that VLAN above. **VLANs & external APs → Prepare hybrid LAN / WAN bridge** retains the existing untagged network while preparing an unfiltered bridge for tagged guest VLANs. Network changes include DHCP and firewall rollback and must be confirmed within 120 seconds. The offline preview implements the same configuration and rollback flow.
+
+See [setup, recovery, tests and limitations](docs/Lab21-Networks.md). Lite/Full expose these controls; UltraLight retains its compact UI. Installation and flashing remain paused. Physical DHCP/VLAN/WAN tests are still outstanding.
 
 ## Lab.20 per-vendo VLAN assignments
 
-Use **Sub-vendos → Per-vendo customer VLAN** after creating a guest VLAN trunk under **VLANs & external APs**. Review, apply and confirm; changes automatically revert after 120 seconds unless confirmed. Zero means any guest link. The server resolves customer ingress using native bridge FDB information and rejects a bound slot on other or unknown links. Active purchases block reassignment and bound VLANs cannot be deleted. Existing balances and late receipts remain intact. Lite/Full installation adds `ip-bridge` if missing. All trunks still share the guest subnet; separate per-vendo subnets and conversion of unfiltered bridges remain outstanding.
+Use **Sub-vendos → Per-vendo customer VLAN** after creating a guest VLAN trunk under **VLANs & external APs**. Review, apply and confirm; changes automatically revert after 120 seconds unless confirmed. Zero means any guest link. The server resolves customer ingress using native bridge FDB information and rejects a bound slot on other or unknown links. Active purchases block reassignment and bound VLANs cannot be deleted. Existing balances and late receipts remain intact. Lite/Full installation adds `ip-bridge` if missing. Lab.21 adds optional separate subnets and reviewed conversion of unfiltered bridges; see the newer instructions above.
 
 A standalone WAN Ethernet device can carry tagged guests while keeping its untagged upstream. Native DHCP on that cable is supplied by its existing network, not a new Blaze WAN DHCP server. No physical VLAN test or deployment was performed. **Coin slots → USB recognition** reads device enumeration and kernel messages without opening serial ports. The tested RS232 adapter did not enumerate; raw DSR/RTS coin operation is not yet supported. See [lab.20 evidence and limits](docs/Lab20-Test-Results.md).
 

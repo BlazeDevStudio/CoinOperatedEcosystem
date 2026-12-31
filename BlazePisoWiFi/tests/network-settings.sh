@@ -34,6 +34,9 @@ config main 'main'
  option upstream 'eth0'
 EOF
 printf '#!/bin/sh\nexit 0\n' > /tmp/net-fixtures/ubus
+printf "config zone 'bpz'\n option name 'bpz'\n option input 'REJECT'\n option output 'ACCEPT'\n option forward 'REJECT'\n list network 'bpz'\n" > /etc/config/firewall
+touch /etc/config/dhcp
+for service in firewall dnsmasq;do printf '#!/bin/sh\nexit 0\n' > /etc/init.d/$service;chmod +x /etc/init.d/$service;done
 printf '#!/bin/sh\nexit 0\n' > /sbin/wifi
 chmod +x /tmp/net-fixtures/ubus /sbin/wifi
 export PATH=/tmp/net-fixtures:$PATH
@@ -159,4 +162,5 @@ review '{"kind":"vendo","slot":"slot1","vid":"0"}'
 sqlite3 /etc/blazepiso/ledger.db "UPDATE slot SET target='20202020202020202020202020202020',owner='02:00:00:00:00:21',ip='192.0.2.21',seconds=600,cents=100,until_at=unixepoch()+60 WHERE id='slot1'"
 if apply;then exit 1;fi
 echo VENDO_BINDING_HYBRID_AND_ROLLBACK_PASSED
+. /subnet-tests
 echo NETWORK_SETTINGS_TESTS_PASSED

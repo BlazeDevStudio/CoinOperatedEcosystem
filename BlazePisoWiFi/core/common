@@ -13,14 +13,29 @@ hex32() { valid "$1" '^[a-f0-9]{32}$'; }
 mac_ok() { valid "$1" '^([0-9a-f]{2}:){5}[0-9a-f]{2}$'; }
 ip_ok() { valid "$1" '^([0-9]{1,3}\.){3}[0-9]{1,3}$'; }
 guest() { uci -q get blazepiso.main.guest; }
+guest_interfaces() {
+ guest
+ for n in $(uci -q show network | sed -n "s/^network\.\([^.=]*\)\.blaze_subnet='1'$/\1/p");do uci -q get network.$n.device;done
+}
+guest_neighbors() { for dev in $(guest_interfaces);do ip neigh show ${1:-} dev "$dev";done; }
+guest_link() {
+ # Dedicated guest networks are validated non-overlapping /24s. Select the
+ # interface even before ARP is learned, so a cached policy cannot attach to
+ # the primary bridge and miss packets on the new subnet.
+ for n in $(uci -q show network | sed -n "s/^network\.\([^.=]*\)\.blaze_subnet='1'$/\1/p");do
+  a=$(uci -q get network.$n.ipaddr)
+  [ "${1%.*}" != "${a%.*}" ] || { uci -q get network.$n.device;return; }
+ done
+ guest
+}
 identity() {
  ip_ok "${REMOTE_ADDR:-}" || return 1
- mac=$(ip neigh show "$REMOTE_ADDR" dev "$(guest)" | awk '{for(i=1;i<NF;i++)if($i=="lladdr"){print $(i+1);exit}}' | tr 'A-F' 'a-f')
+ mac=$(guest_neighbors "$REMOTE_ADDR" | awk '{for(i=1;i<NF;i++)if($i=="lladdr"){print $(i+1)}}' | tr 'A-F' 'a-f' | sort -u)
  mac_ok "$mac"
 }
 new_window() (
  exec 8>"$BP_DATA/slot-config.lock"; flock -x 8 || return 1
- [ ! -d /tmp/blazepiso-system-action ] || return 1
+ [ ! -d /tmp/blazepiso-system-action ] && [ ! -d "$BP_DATA/network-change" ] || return 1
  slot_id "$1" && mac_ok "$2" && ip_ok "$3" || return 1
  sh "$BP_HOME/vendo-network" check "$1" "$2" || return 1
  active="SELECT w.validity,w.quota FROM window_terms w JOIN slot s ON s.target=w.target WHERE s.id='$1' AND s.owner='$2' AND s.ip='$3' AND s.until_at>unixepoch()"

@@ -94,14 +94,27 @@ echo DOMAIN_RESOLUTION_CACHE_AND_BACKUP_PASSED
 touch /etc/config/network
 uci set network.bpz=interface;uci set network.bpz.ipaddr=12.6.20.1;uci commit network
 uci set blazepiso.main.upstream=lo;uci commit blazepiso
+uci set network.bpn200=interface;uci set network.bpn200.device=br-bpv200;uci set network.bpn200.ipaddr=10.20.1.1;uci set network.bpn200.blaze_subnet=1;uci commit network
 sed '/^trap /,$d' "$BP_HOME/gate" > "$BP_DATA/gate-table"
 sh "$BP_DATA/gate-table"
+nft list set inet blazepiso guest_links | grep -q br-bpv200
+nft list set inet blazepiso portal_addresses | grep -q 10.20.1.1
+nft list chain inet blazepiso captive | grep -q 'dnat ip to 12.6.20.1:8088'
+nft 'add chain inet blazepiso test_guard'
+nft 'add rule inet blazepiso test_guard iifname { "br-blazeguest", "br-bpv*" } meta mark & 0x00400000 == 0 drop'
+echo MULTI_SUBNET_NATIVE_CAPTIVE_AND_FIREWALL_RULES_PASSED
+printf '100 10\n' > "$BP_DATA/bandwidth"
+sh "$BP_HOME/bandwidth"
+nft list table inet blazepiso_bw | grep -q br-bpv200
+nft list table inet blazepiso_bw | grep -q 'limit rate over 100 kbytes/second'
+nft delete table inet blazepiso_bw
+echo MULTI_SUBNET_BANDWIDTH_RULES_PASSED
 nft list chain inet blazepiso gate > "$BP_DATA/gate-rules"
 grep -q '@domain_block drop' "$BP_DATA/gate-rules"
 grep -q '@domain_allow tcp dport' "$BP_DATA/gate-rules"
 # Actual generated outbound allow/block expressions, exercised using local output.
 nft 'add chain inet blazepiso test_output { type filter hook output priority -5; policy accept; }'
-sed -n '/iifname.*ip daddr @domain_block/p;/iifname.*ip daddr @domain_allow/p' "$BP_DATA/gate-rules" | sed 's/iifname "lo" //' | while read -r rule;do nft add rule inet blazepiso test_output $rule;done
+sed -n '/iifname.*ip daddr @domain_block/p;/iifname.*ip daddr @domain_allow/p' "$BP_DATA/gate-rules" | sed 's/iifname @guest_links //' | while read -r rule;do nft add rule inet blazepiso test_output $rule;done
 ip link set lo up;ip addr add 203.0.113.19/32 dev lo
 domains save shared.example.com block 1 >/dev/null;domains refresh;domains sync
 if ping -c 1 -W 1 203.0.113.19 >/dev/null 2>&1;then exit 1;fi

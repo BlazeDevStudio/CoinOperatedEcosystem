@@ -125,4 +125,18 @@ chmod +x /tmp/recycled-ip/ip
 if nft list table inet "$table" >/dev/null 2>&1;then exit 1;fi
 policy sync >/dev/null
 nft delete table inet "$table"
+touch /etc/config/network
+uci set network.bpn200=interface;uci set network.bpn200.device=br-bpv200
+uci set network.bpn200.ipaddr=10.20.1.1;uci set network.bpn200.blaze_subnet=1;uci commit network
+db "UPDATE session SET ip='10.20.1.51';"
+policy sync >/dev/null
+nft list table inet "$table" | grep -q 'iifname "br-bpv200"'
+nft list table inet "$table" | grep -q 'oifname "br-bpv200"'
+nft list table inet "$table" | grep -q 'quota name "allowance"'
+reserved_before=$(db 'SELECT used_bytes FROM session_policy')
+policy sync >/dev/null
+[ "$(db 'SELECT used_bytes FROM session_policy')" = "$reserved_before" ]
+nft delete table inet "$table"
+uci delete network.bpn200;uci commit network
+echo DEDICATED_SUBNET_QUOTA_BEFORE_ARP_PASSED
 echo SESSION_POLICY_KERNEL_TESTS_PASSED

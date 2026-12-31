@@ -17,6 +17,11 @@ case "${1:-}" in
   command -v bridge >/dev/null || exit 1
   parent=$(get network.bpv$vlan.device);[ -n "$parent" ] || parent=$(get network.bpv$vlan.ifname)
   expected=$parent.$vlan
+  if [ "$(get network.bpn$vlan.blaze_subnet)" = 1 ];then
+   dev=$(get network.bpn$vlan.device)
+   ip neigh show dev "$dev" | awk -v m="$3" '{for(i=1;i<NF;i++)if($i=="lladdr"&&tolower($(i+1))==m)found=1}END{exit !found}'
+   exit
+  fi
   # Ambiguous, local/permanent and stale entries cannot authorize a purchase.
   actual=$(bridge fdb show br "$(guest)" | awk -v mac="$3" 'tolower($1)==mac && $0!~/permanent|self|stale/ {for(i=1;i<NF;i++)if($i=="dev")print $(i+1)}' | sort -u)
   [ "$actual" = "$expected" ];;
