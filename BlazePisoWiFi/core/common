@@ -22,6 +22,7 @@ new_window() (
  exec 8>"$BP_DATA/slot-config.lock"; flock -x 8 || return 1
  [ ! -d /tmp/blazepiso-system-action ] || return 1
  slot_id "$1" && mac_ok "$2" && ip_ok "$3" || return 1
+ sh "$BP_HOME/vendo-network" check "$1" "$2" || return 1
  active="SELECT w.validity,w.quota FROM window_terms w JOIN slot s ON s.target=w.target WHERE s.id='$1' AND s.owner='$2' AND s.ip='$3' AND s.until_at>unixepoch()"
  terms=$(db "$active") || return 1
  [ -n "$terms" ] || terms=$(db "SELECT coalesce((SELECT validity FROM rate_terms WHERE scope='$1'),(SELECT validity FROM rate_terms WHERE scope='default'),0),coalesce((SELECT quota FROM rate_terms WHERE scope='$1'),(SELECT quota FROM rate_terms WHERE scope='default'),0)") || return 1

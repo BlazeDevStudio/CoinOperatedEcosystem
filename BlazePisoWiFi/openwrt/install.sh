@@ -45,6 +45,7 @@ if [ "$edition" = UltraLight ];then
  [ ! -f "$state/portal.json" ] || [ "$(wc -c < "$state/portal.json")" -le 8192 ] || { echo 'Export the existing large portal design and switch to the compact design before selecting Ultra Light.';exit 1; }
 fi
 for name in openssl sqlite3 uhttpd flock;do command -v "$name" >/dev/null || required=$((required+3072));done
+[ "$edition" = UltraLight ] || command -v bridge >/dev/null || required=$((required+3072))
 reserve=$(cat payload/storage-reserve-kib)
 required=$((required+reserve))
 [ "$(df -Pk "$w" | awk 'END{print $4}')" -ge "$required" ] || { echo "Need $required KiB free including dependency and ledger reserve"; exit 1; }
@@ -62,6 +63,7 @@ backup="$state/backup-$(date +%s)-$$.tgz"
 tar -czf "$backup" -C / etc/config/network etc/config/dhcp etc/config/firewall $(test ! -e /etc/config/wireless || echo etc/config/wireless)
 echo "Configuration backup $backup"
 packages=''
+[ "$edition" = UltraLight ] || command -v bridge >/dev/null || packages="$packages ip-bridge"
 command -v flock >/dev/null || packages="$packages flock"
 command -v sqlite3 >/dev/null || packages="$packages sqlite3-cli"
 command -v openssl >/dev/null || packages="$packages openssl-util"

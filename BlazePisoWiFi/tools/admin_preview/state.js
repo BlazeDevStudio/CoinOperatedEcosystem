@@ -87,6 +87,7 @@ async function mockAdminImpl(body){
   if(!applying){transferReview={token:crypto.randomUUID().replaceAll('-',''),actor,source:from,destination:to,ip,expires:Date.now()+120000,fingerprint};return transferReview.token+'\nMove '+left(source)+' seconds to '+to+'. Validity, usage and speed limits move with it; old balance becomes zero.';}
   demand(fingerprint===transferReview.fingerprint,'Source changed since review. Review again.');station.transfers??=[];station.transfers.push([new Date().toLocaleString(),from,to,left(source),actor]);dest.end=source.end;dest.held=source.held;source.end=0;source.held=0;station.customerPolicies??={};station.customerPolicies[to]={...policy};delete station.customerPolicies[from];transferReview=null;remember();return 'Session moved once in the offline preview.';
  }
+ case 'usb-diagnostics':return 'Offline fixture: USB-to-RS232 adapter detected, driver pl2303, /dev/ttyUSB0. No real USB access. Modem-line coin input is not the POLL/COIN/ACK protocol.';
  case 'admin-audit':return (station.adminAudit||[]).map(r=>r.join('|')).join('\n');
  case 'coin-terms':return ['default',...Object.keys(station.slots)].map(id=>[id,...coinTerms(id),id==='default'||station.coinTerms?.[id]?1:0].join('|')).join('\n');
  case 'coin-terms-save':case 'coin-terms-reset':{
@@ -215,12 +216,13 @@ function guestCommand(action){
  const [op,arg]=action.split(' '),s=customer(),now=Date.now();
  if(op==='session-policy')return policyRow(s);
  if(op==='resume')policyEligible(demoMac);
+ if(['collect','open','begin'].includes(op)){const bound=station.network?.vendoBindings?.[arg];demand(!bound||bound==='0'||bound===String(station.demoVlan||0),'This coin slot belongs to another customer VLAN.');}
  if(op==='collect')policyEligible(demoMac,...(coinWindow?.slot===arg&&!coinWindow.done&&coinWindow.expires>now?coinWindow.terms||[0,0]:coinTerms(arg)));
  if(op==='redeem')policyEligible(demoMac,...(station.voucherTerms?.[arg]||[0,0]));
- if(op==='offers')return Object.keys(station.slots).map(id=>[id,station.controllerLabels?.[id]||id,...(coinWindow?.slot===id&&!coinWindow.done&&coinWindow.expires>Date.now()?[coinWindow.seconds,coinWindow.cents]:station.slotRates?.[id]||[station.seconds,station.cents]),...(coinWindow?.slot===id&&!coinWindow.done&&coinWindow.expires>Date.now()?coinWindow.terms:coinTerms(id))].join('|')).join('\n');
+ if(op==='offers')return demoVisibleSlots().map(id=>[id,station.controllerLabels?.[id]||id,...(coinWindow?.slot===id&&!coinWindow.done&&coinWindow.expires>Date.now()?[coinWindow.seconds,coinWindow.cents]:station.slotRates?.[id]||[station.seconds,station.cents]),...(coinWindow?.slot===id&&!coinWindow.done&&coinWindow.expires>Date.now()?coinWindow.terms:coinTerms(id))].join('|')).join('\n');
  if(op==='promotions')return (arg?(coinWindow?.id===arg?coinWindow.bonuses||[]:[]):station.bonuses||[]).map(r=>r.join('|')).join('\n');
  if(op==='identity')return s.ip+'|'+s.mac;
- if(op==='status')return [left(s)+'|'+s.held,station.seconds+'|'+station.cents,...Object.keys(station.slots)].join('\n');
+ if(op==='status')return [left(s)+'|'+s.held,station.seconds+'|'+station.cents,...demoVisibleSlots()].join('\n');
  if(op==='collect'){
   demand(Object.hasOwn(station.slots,arg),'Choose a sample slot.');
   if(coinWindow?.expires>now&&!coinWindow.done)return coinWindow.id;
@@ -267,3 +269,5 @@ function simulateDomainAccess(host,owner=demoMac,port=443){
  const s=station.sessions.find(s=>s.mac===owner),p=customerPolicy(owner);
  return s&&left(s)>0&&!s.held&&(!p.deadline||p.deadline*1000>Date.now())&&(!p.quota||p.used<p.quota)?'Allowed by paid session (simulated).':'Payment required (simulated).';
 }
+
+function demoVisibleSlots(){return Object.keys(station.slots).filter(id=>!station.network?.vendoBindings?.[id]||station.network.vendoBindings[id]==='0'||station.network.vendoBindings[id]===String(station.demoVlan||0));}

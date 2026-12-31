@@ -1,6 +1,12 @@
-# Blaze PisoWiFi 0.7.0-lab.19
+# Blaze PisoWiFi 0.7.0-lab.20
 
 
+
+## Lab.20 per-vendo VLAN assignments
+
+Use **Sub-vendos → Per-vendo customer VLAN** after creating a guest VLAN trunk under **VLANs & external APs**. Review, apply and confirm; changes automatically revert after 120 seconds unless confirmed. Zero means any guest link. The server resolves customer ingress using native bridge FDB information and rejects a bound slot on other or unknown links. Active purchases block reassignment and bound VLANs cannot be deleted. Existing balances and late receipts remain intact. Lite/Full installation adds `ip-bridge` if missing. All trunks still share the guest subnet; separate per-vendo subnets and conversion of unfiltered bridges remain outstanding.
+
+A standalone WAN Ethernet device can carry tagged guests while keeping its untagged upstream. Native DHCP on that cable is supplied by its existing network, not a new Blaze WAN DHCP server. No physical VLAN test or deployment was performed. **Coin slots → USB recognition** reads device enumeration and kernel messages without opening serial ports. The tested RS232 adapter did not enumerate; raw DSR/RTS coin operation is not yet supported. See [lab.20 evidence and limits](docs/Lab20-Test-Results.md).
 
 ## Lab.19 domain rules, session transfer and hardware-aware networking
 

@@ -92,6 +92,13 @@ inventory() {
  json_add_boolean pppoe "$([ -f /lib/netifd/proto/ppp.sh ] && command -v pppd >/dev/null && echo 1 || echo 0)"
  json_add_boolean guest "$([ "$(get network.bpzdev.type)" = bridge ] && echo 1 || echo 0)"
  json_add_boolean legacy_switch "$(uci show network | grep -q '=switch$' && echo 1 || echo 0)"
+ json_add_boolean vendo_binding "$(command -v bridge >/dev/null && echo 1 || echo 0)"
+ json_add_array vendo_bindings
+ if [ -f "$data/ledger.db" ];then
+  for slot in $(sqlite3 "$data/ledger.db" 'SELECT id FROM slot ORDER BY id');do
+   json_add_object '';json_add_string slot "$slot";json_add_string vid "$(get blazepiso.vendo_$slot.vlan)";json_close_object
+  done
+ fi;json_close_array
  json_add_array interfaces;config_load network;config_foreach interface_json interface;json_close_array
  json_add_array hardware_phys;for p in $(radio_phys);do json_add_string '' "$p";done;json_close_array
  json_add_array radios;config_load wireless;config_foreach radio_json wifi-device;json_close_array
@@ -179,6 +186,20 @@ radio_edit() {
  put wireless.$id.channel "$channel";put wireless.$id.disabled "$disabled";put wireless.$id.txpower "$txpower"
  echo "Radio $id: channel $channel, maximum requested power $txpower dBm, disabled=$disabled. This affects every SSID on this radio. The country and channel width are preserved; the driver enforces legal power limits. DFS channels may take longer than the confirmation window; use a non-DFS channel when changing the management radio."
 }
+vendo_edit() {
+ jfield slot;jfield vid
+ valid "$slot" '^[A-Za-z0-9_-]{1,32}$' && uint "$vid" 0 4094 || fail 'Select a controller and VLAN.'
+ [ "$(sqlite3 "$data/ledger.db" "SELECT count(*) FROM slot WHERE id='$slot'")" = 1 ] || fail 'Controller not found.'
+ [ "$(sqlite3 "$data/ledger.db" "SELECT count(*) FROM slot WHERE id='$slot' AND target IS NOT NULL AND until_at>=unixepoch()-8")" = 0 ] || fail 'Finish the active coin purchase first.'
+ if [ "$vid" != 0 ];then
+  [ "$vid" -ge 2 ] && [ "$(cg network.bpv$vid.blaze_role)" = guest ] || fail 'Create a guest VLAN trunk first.'
+  command -v bridge >/dev/null || fail 'Install the OpenWrt ip-bridge package before restricting a vendo to a VLAN.'
+ fi
+ put blazepiso.vendo_$slot vendo
+ put blazepiso.vendo_$slot.vlan "$vid"
+ printf '%s\n' "$slot" > "$review/vendo"
+ echo "Controller $slot: customer VLAN $vid (0 means any guest link). This restricts opening new purchases; existing credit and pending receipts are preserved. The controller itself keeps its current server connection."
+}
 vlan_edit() {
  jfield vid;jfield parent;jfield role;jfield ports
  uint "$vid" 2 4094 && devname "$parent" || fail 'Select VLAN ID 2-4094 and a detected parent.'
@@ -215,6 +236,7 @@ remove_edit() {
  jfield id;ident "$id" || fail 'Invalid profile.'
  case "$id" in bpw_*)[ "$(cg wireless.$id)" = wifi-iface ] && [ "$(cg wireless.$id.blaze_owned)" = 1 ] || fail 'Select a Blaze-created profile.';del wireless.$id;echo "Remove only Blaze-created SSID $id.";;
  bpv*)vid=${id#bpv};uint "$vid" 2 4094 && [ -n "$(cg network.$id.blaze_role)" ] || fail 'Select a Blaze-created VLAN.'
+  for vs in $(uci -q show blazepiso | sed -n 's/^blazepiso\.\([^.=]*\)=vendo$/\1/p');do [ "$(get blazepiso.$vs.vlan)" != "$vid" ] || fail 'Unbind its coin-slot controllers before deleting this VLAN.';done
   for s in $(uci show wireless | sed -n 's/^wireless\.\([^.=]*\)=wifi-iface$/\1/p');do for net in $(get wireless.$s.network);do [ "$net" != bpn$vid ] || fail 'Remove or rebind its SSIDs before removing the VLAN.';done;done
   parent=$(cg network.$id.device);[ -n "$parent" ] || parent=$(cg network.$id.ifname)
   cfg -q del_list "network.bpzdev.ports=$parent.$vid" 2>/dev/null || :
@@ -266,11 +288,16 @@ case "$op" in
    mv "$state" "$data/network-last-confirmed-$(date +%s)-$$";prune_snapshots;echo 'Network settings confirmed.'
   else restore;reload_network || :;echo 'Previous network settings restored.';fi;exit;;
  apply)
+  exec 8>"$data/slot-config.lock";flock -x 8
   [ ! -d "$state" ] || fail 'Confirm or revert the pending network change first.'
   [ -f "$review/token" ] && [ "${2:-}" = "$(cat "$review/token")" ] || fail 'Review the settings again.'
   [ "$(date +%s)" -lt "$(cat "$review/expires")" ] || fail 'Review expired.'
   [ ! -f "$review/radio" ] || radio_phy "$(cat "$review/radio")" >/dev/null || fail 'Radio removed since review. No changes applied.'
   if [ -f "$review/lan" ];then IFS='|' read -r port removing < "$review/lan";[ "$removing" = 1 ] || lan_available "$port" || fail 'Ethernet port changed since review. Reload settings.';fi
+  if [ -f "$review/vendo" ];then
+   slot=$(cat "$review/vendo")
+   [ "$(sqlite3 "$data/ledger.db" "SELECT count(*) FROM slot WHERE id='$slot' AND target IS NOT NULL AND until_at>=unixepoch()-8")" = 0 ] || fail 'A coin purchase started after review. Finish it first.'
+  fi
   quietconfig;hashes > "$review/current";cmp -s "$review/baseline" "$review/current" || fail 'Network changed since review. Reload and review again.'
   mkdir -p "$state/before";cp "$review/token" "$state/token";echo $(($(date +%s)+120)) > "$state/expires"
   for f in network wireless blazepiso;do
@@ -280,7 +307,7 @@ case "$op" in
   trap 'restore' EXIT
   for f in $(cat "$state/affected");do cp "$review/after/$f" "/etc/config/.bp-next-$f";mv "/etc/config/.bp-next-$f" "/etc/config/$f";done
   token=$(cat "$state/token")
-  sh "$home/network-settings" watch "$token" </dev/null >/dev/null 2>&1 9>&- &
+  sh "$home/network-settings" watch "$token" </dev/null >/dev/null 2>&1 9>&- 8>&- &
   trap - EXIT
   json_init;json_add_string token "$token";json_add_int expires "$(cat "$state/expires")";json_dump;exit;;
  review)
@@ -291,7 +318,7 @@ case "$op" in
   hashes > "$review/baseline"
   request=$(cat);[ "${#request}" -le 4096 ] || fail 'Network request too large.'
   json_load "$request" || fail 'Invalid network request.';jfield kind
-  case "$kind" in lan)summary=$(lan_edit);;wifi)summary=$(wifi_edit);;radio)summary=$(radio_edit);;wan)summary=$(wan_edit);;vlan)summary=$(vlan_edit);;remove)summary=$(remove_edit);;*)fail 'Unknown network change.';;esac
+  case "$kind" in vendo)summary=$(vendo_edit);;lan)summary=$(lan_edit);;wifi)summary=$(wifi_edit);;radio)summary=$(radio_edit);;wan)summary=$(wan_edit);;vlan)summary=$(vlan_edit);;remove)summary=$(remove_edit);;*)fail 'Unknown network change.';;esac
   for f in network wireless blazepiso;do [ ! -f "$review/after/$f" ] || cfg commit "$f";done
   token=$(hexdump -n 16 -e '16/1 "%02x"' /dev/urandom);printf '%s' "$token" > "$review/token";echo $(($(date +%s)+600)) > "$review/expires"
   json_init;json_add_string token "$token";json_add_string summary "$summary";json_dump;;

@@ -1,0 +1,18 @@
+#!/bin/sh
+# No tty opens or modem-control ioctls: enumeration-only inspection.
+set -eu
+echo 'USB hardware (read only)'
+found=0
+for d in /sys/bus/usb/devices/*;do
+ [ -f "$d/idVendor" ] || continue
+ case "${d##*/}" in usb*)continue;;esac
+ found=1
+ printf '%s vendor=%s product=%s name=%s\n' "${d##*/}" "$(cat "$d/idVendor")" "$(cat "$d/idProduct")" "$(cat "$d/product" 2>/dev/null || :)"
+ for driver in "$d"/*:*/driver;do [ ! -L "$driver" ] || readlink -f "$driver";done
+done
+[ "$found" = 1 ] || echo 'No peripheral enumerated. Check connection and the kernel log below before installing drivers.'
+echo 'Available serial nodes'
+ls /dev/ttyUSB* /dev/ttyACM* 2>/dev/null || echo 'No USB serial node detected.'
+echo 'Recent USB kernel messages (may include older failures)'
+dmesg | grep -iE 'usb|pl2303|ch34|cp210|ftdi' | tail -n 25 || :
+echo 'USB serial currently supports the Blaze POLL/COIN/ACK data protocol. Direct RS232 DSR pulse/RTS enable wiring needs a separate modem-line driver and verified electrical mapping; it is not interchangeable with TTL or serial data.'

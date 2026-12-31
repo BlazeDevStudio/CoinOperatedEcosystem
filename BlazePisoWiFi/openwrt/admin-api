@@ -33,6 +33,7 @@ full() { [ "$(cat "$BP_HOME/edition")" = Full ] || deny 'Full edition required';
 case "${1:-}" in
  domain-list|domain-save|domain-delete) op=${1#domain-};shift;r=$(sh "$BP_HOME/domain-rules" "$op" "$@" 2>&1) || deny "${r:-Domain operation failed}";reply "$r";;
  transfer-candidates|transfer-review|transfer-apply|transfer-history) op=${1#transfer-};shift;r=$(sh "$BP_HOME/session-transfer" "$op" "$@" 2>&1) || deny "${r:-Transfer failed}";reply "$r";;
+ usb-diagnostics) r=$(sh "$BP_HOME/usb-diagnostics") || deny;reply "$r";;
  admin-audit) r=$(sh "$BP_HOME/admin-audit" list) || deny;reply "$r";;
  coin-terms|coin-terms-save|coin-terms-reset) r=$(sh "$BP_HOME/plan-terms" "$@" 2>&1) || deny "${r:-Invalid purchase terms}";reply "$r";;
  session-policy-list|session-policy-save|session-policy-reset|session-policy-log)

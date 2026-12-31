@@ -44,7 +44,7 @@ namespace Blaze {
    if(!long.TryParse(Value(info,"free_kib"),out free)||!long.TryParse(Value(info,"flash_estimate_kib"),out flash)||!long.TryParse(Value(info,"ram_kib"),out ram))throw new IOException("Incomplete router capability report");
    string deps=" "+Value(info,"dependencies")+" ";
    if(!deps.Contains(" fw4 ")||!deps.Contains(" nft "))throw new IOException("This build requires firewall4 and nftables.");
-   long reserve=1024+new[]{"sqlite3","openssl","uhttpd","flock"}.Count(n=>!deps.Contains(" "+n+" "))*3072;
+   long reserve=1024+new[]{"sqlite3","openssl","uhttpd","flock","bridge"}.Count(n=>!deps.Contains(" "+n+" "))*3072;
    long lite=reserve+PackageSizeKiB("Lite");
    if(free<lite){
     long ultra=384+PackageSizeKiB("UltraLight");

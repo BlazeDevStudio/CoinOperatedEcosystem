@@ -14,7 +14,7 @@ case "${1:-}" in
     revision="(SELECT p.revision FROM purchase_bonus p JOIN collection c ON c.id=p.purchase WHERE c.id='$2' AND c.owner='$mac' AND c.ip='$REMOTE_ADDR')"
    fi
    reply "$(db "SELECT b.threshold,b.seconds,coalesce(v.seconds,0) FROM bonus_rule b LEFT JOIN bonus_validity v ON v.revision=b.revision AND v.threshold=b.threshold WHERE b.revision=$revision ORDER BY b.threshold")";;
- offers) reply "$(db "SELECT s.id,coalesce(l.label,s.id),CASE WHEN s.owner='$mac' AND s.ip='$REMOTE_ADDR' AND s.target IS NOT NULL AND s.until_at>=unixepoch()-8 THEN s.seconds ELSE coalesce(r.seconds,d.seconds) END,CASE WHEN s.owner='$mac' AND s.ip='$REMOTE_ADDR' AND s.target IS NOT NULL AND s.until_at>=unixepoch()-8 THEN s.cents ELSE coalesce(r.cents,d.cents) END,coalesce(w.validity,t.validity,g.validity,0),coalesce(w.quota,t.quota,g.quota,0) FROM slot s CROSS JOIN rate d LEFT JOIN slot_rate r ON r.slot=s.id LEFT JOIN controller_label l ON l.slot=s.id LEFT JOIN window_terms w ON w.target=s.target AND s.owner='$mac' AND s.ip='$REMOTE_ADDR' AND s.until_at>=unixepoch()-8 LEFT JOIN rate_terms t ON t.scope=s.id LEFT JOIN rate_terms g ON g.scope='default' ORDER BY s.id")";;
+ offers) reply "$(db "SELECT s.id,coalesce(l.label,s.id),CASE WHEN s.owner='$mac' AND s.ip='$REMOTE_ADDR' AND s.target IS NOT NULL AND s.until_at>=unixepoch()-8 THEN s.seconds ELSE coalesce(r.seconds,d.seconds) END,CASE WHEN s.owner='$mac' AND s.ip='$REMOTE_ADDR' AND s.target IS NOT NULL AND s.until_at>=unixepoch()-8 THEN s.cents ELSE coalesce(r.cents,d.cents) END,coalesce(w.validity,t.validity,g.validity,0),coalesce(w.quota,t.quota,g.quota,0) FROM slot s CROSS JOIN rate d LEFT JOIN slot_rate r ON r.slot=s.id LEFT JOIN controller_label l ON l.slot=s.id LEFT JOIN window_terms w ON w.target=s.target AND s.owner='$mac' AND s.ip='$REMOTE_ADDR' AND s.until_at>=unixepoch()-8 LEFT JOIN rate_terms t ON t.scope=s.id LEFT JOIN rate_terms g ON g.scope='default' ORDER BY s.id" | while IFS='|' read -r sid rest;do sh "$BP_HOME/vendo-network" check "$sid" "$mac" && printf '%s|%s\n' "$sid" "$rest";done)";;
  identity) reply "$REMOTE_ADDR|$mac";;
  collect) [ ! -d /tmp/blazepiso-system-action ] || deny 'Station maintenance is in progress. Try again shortly.'
    online "${2:-}" || deny 'Coin slot is offline'
@@ -41,7 +41,7 @@ case "${1:-}" in
    state=$(db "SELECT max(0,until_at-unixepoch())+paused,paused>0 FROM session WHERE owner='$mac' AND ip='$REMOTE_ADDR'") || deny
    rate=$(db 'SELECT seconds,cents FROM rate') || deny
    ids=$(db 'SELECT id FROM slot ORDER BY id') || deny
-   slots=$(for id in $ids;do online "$id" && echo "$id";done;true)
+   slots=$(for id in $ids;do online "$id" && sh "$BP_HOME/vendo-network" check "$id" "$mac" && echo "$id";done;true)
    reply "$(printf '%s\n%s\n%s' "${state:-0|0}" "$rate" "$slots")";;
  open|begin) online "${2:-}" || deny 'Coin slot is offline'; window=$(new_window "${2:-}" "$mac" "$REMOTE_ADDR") || deny; [ -n "$window" ] || deny 'Coin slot is busy'
    [ "$1" != begin ] || reply "$window"; reply 'Insert coin within 60 seconds';;

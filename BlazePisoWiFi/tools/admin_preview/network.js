@@ -11,12 +11,16 @@ function demoNetwork(){
 let networkReview=null;
 function mockNetwork(body){
  const op=body.split(' ')[0],n=demoNetwork(),fail=m=>{throw Error(m);},idOK=s=>/^[A-Za-z0-9_]{1,32}$/.test(s||''),ip=s=>/^\d+\.\d+\.\d+\.\d+$/.test(s||'')&&s.split('.').every(v=>Number(v)<=255&&!/^0\d/.test(v))&&![0,127].includes(Number(s.split('.')[0]))&&Number(s.split('.')[0])<224;
- if(op==='net-inventory')return JSON.stringify({...n,hardware_phys:station.noWifi?[]:(n.hardware_phys||['phy0','phy1']),radios:station.noWifi?[]:n.radios,wifi:station.noWifi?[]:n.wifi,...(station.networkPending?{pending:{token:station.networkPending.token,expires:station.networkPending.expires}}:{})});
+ if(op==='net-inventory')return JSON.stringify({...n,vendo_binding:true,vendo_bindings:Object.keys(station.slots).map(slot=>({slot,vid:n.vendoBindings?.[slot]||'0'})),hardware_phys:station.noWifi?[]:(n.hardware_phys||['phy0','phy1']),radios:station.noWifi?[]:n.radios,wifi:station.noWifi?[]:n.wifi,...(station.networkPending?{pending:{token:station.networkPending.token,expires:station.networkPending.expires}}:{})});
  if(op==='net-review'){
   if(station.networkPending)fail('Confirm or revert the pending network change first.');
   const d=JSON.parse(body.slice(11)),next=structuredClone(n);let summary='';
   if(['wifi','radio'].includes(d.kind)&&station.noWifi)fail('No Wi-Fi hardware detected.');
-  if(d.kind==='lan'){
+  if(d.kind==='vendo'){
+   if(!Object.hasOwn(station.slots,d.slot)||(d.vid!=='0'&&!n.vlans.some(v=>v.role==='guest'&&(v.vlan||v.vid)===d.vid)))fail('Select an existing controller and guest VLAN.');
+   if(coinWindow&&!coinWindow.done&&coinWindow.expires>Date.now()-8000&&coinWindow.slot===d.slot)fail('Finish the active coin purchase first.');
+   next.vendoBindings??={};next.vendoBindings[d.slot]=d.vid;summary='Controller '+d.slot+': customer VLAN '+d.vid+' (0 means any guest link). Existing credit is preserved.';
+  }else if(d.kind==='lan'){
    next.lan_bindings??=[];const device=next.devices.find(p=>p.id===d.port);
    if(d.remove==='1'){if(!next.lan_bindings.includes(d.port))fail('Only Blaze-added direct ports can be removed.');next.lan_bindings=next.lan_bindings.filter(p=>p!==d.port);device.bindable=true;device.master='';}
    else{if(d.remove!=='0'||!device?.bindable)fail('Use an unassigned physical Ethernet port.');next.lan_bindings.push(d.port);device.bindable=false;device.master='br-blazeguest';}
@@ -47,7 +51,7 @@ function mockNetwork(body){
    for(const f of ['proto','ipaddr','netmask','gateway','dns','metric','mtu','username'])row[f]=d[f];row.hasKey=d.proto==='pppoe';summary='Upstream '+d.id+': '+d.proto+', metric '+d.metric+', MTU '+d.mtu+'. IPv6 and firewall zones are preserved. Credentials are not shown.';
   }else if(d.kind==='remove'){
    if(d.id.startsWith('bpw_')&&next.wifi.some(w=>w.id===d.id&&w.managed))next.wifi=next.wifi.filter(w=>w.id!==d.id);
-   else{const row=next.vlans.find(v=>v.id===d.id);if(!row)fail('Select a Blaze-created profile.');const vid=row.vlan||row.vid;if(next.wifi.some(w=>w.network==='bpn'+vid))fail('Remove or rebind its SSIDs before removing the VLAN.');next.vlans=next.vlans.filter(v=>v.id!==d.id);next.interfaces=next.interfaces.filter(i=>i.id!=='bpn'+vid);}summary='Remove only Blaze-created profile '+d.id+'.';
+   else{const row=next.vlans.find(v=>v.id===d.id);if(!row)fail('Select a Blaze-created profile.');const vid=row.vlan||row.vid;if(Object.values(next.vendoBindings||{}).includes(vid))fail('Unbind its coin-slot controllers before deleting this VLAN.');if(next.wifi.some(w=>w.network==='bpn'+vid))fail('Remove or rebind its SSIDs before removing the VLAN.');next.vlans=next.vlans.filter(v=>v.id!==d.id);next.interfaces=next.interfaces.filter(i=>i.id!=='bpn'+vid);}summary='Remove only Blaze-created profile '+d.id+'.';
   }else fail('Unknown network operation.');
   networkReview={requiresRadio:['wifi','radio'].includes(d.kind),token:crypto.randomUUID().replaceAll('-',''),next,baseline:JSON.stringify(n)};return JSON.stringify({token:networkReview.token,summary:summary+' Offline preview: changes affect this demo only.'});
  }

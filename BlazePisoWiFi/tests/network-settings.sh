@@ -137,4 +137,26 @@ net confirm "$token"
 reject '{"kind":"lan","port":"eth2","remove":"0"}'
 review '{"kind":"lan","port":"eth2","remove":"1"}';apply;waitready;net rollback "$token"
 [ "$(uci get network.bpzdev.ports)" = eth2 ]
+# Hybrid standalone upstream: adding tags must preserve the untagged WAN config.
+mkdir -p "$BP_NETWORK_SYSFS/eth9/device"
+uci set network.wan.device=eth9;uci commit network
+before_wan=$(uci export network | sed -n "/config interface 'wan'/,/^$/p")
+review '{"kind":"vlan","vid":"200","parent":"eth9","role":"guest","ports":""}';apply;waitready;net confirm "$token"
+[ "$(uci export network | sed -n "/config interface 'wan'/,/^$/p")" = "$before_wan" ]
+[ "$(uci get network.bpv200.ifname)" = eth9 ]
+mkdir -p /etc/blazepiso
+sqlite3 /etc/blazepiso/ledger.db < "$lib/schema.sql" >/dev/null
+sqlite3 /etc/blazepiso/ledger.db "INSERT INTO slot(id,mode) VALUES('slot1','esp')"
+printf '#!/bin/sh\necho "02:00:00:00:00:21 dev eth9.200 master br-blazeguest"\n' > /tmp/net-fixtures/bridge;chmod +x /tmp/net-fixtures/bridge
+uci set blazepiso.main.guest=br-blazeguest;uci commit blazepiso
+review '{"kind":"vendo","slot":"slot1","vid":"200"}';apply;waitready;net confirm "$token"
+sh "$lib/vendo-network" check slot1 02:00:00:00:00:21
+if sh "$lib/vendo-network" check slot1 02:00:00:00:00:22;then exit 1;fi
+reject '{"kind":"remove","id":"bpv200"}'
+review '{"kind":"vendo","slot":"slot1","vid":"0"}';apply;waitready;net rollback "$token"
+[ "$(uci get blazepiso.vendo_slot1.vlan)" = 200 ]
+review '{"kind":"vendo","slot":"slot1","vid":"0"}'
+sqlite3 /etc/blazepiso/ledger.db "UPDATE slot SET target='20202020202020202020202020202020',owner='02:00:00:00:00:21',ip='192.0.2.21',seconds=600,cents=100,until_at=unixepoch()+60 WHERE id='slot1'"
+if apply;then exit 1;fi
+echo VENDO_BINDING_HYBRID_AND_ROLLBACK_PASSED
 echo NETWORK_SETTINGS_TESTS_PASSED

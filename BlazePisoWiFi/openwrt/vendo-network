@@ -1,0 +1,24 @@
+#!/bin/sh
+# Resolve customer ingress from the guest bridge FDB; never trust a browser VLAN.
+set -eu
+. /usr/lib/blazepiso/common
+get(){ uci -q get "$1" 2>/dev/null || :; }
+case "${1:-}" in
+ list)
+  db 'SELECT id FROM slot ORDER BY id' | while read -r slot;do
+   vlan=$(get blazepiso.vendo_$slot.vlan);printf '%s|%s\n' "$slot" "${vlan:-0}"
+  done;;
+ check)
+  slot_id "${2:-}" && mac_ok "${3:-}" || exit 1
+  vlan=$(get blazepiso.vendo_$2.vlan)
+  [ -n "$vlan" ] && [ "$vlan" != 0 ] || exit 0
+  uint "$vlan" 4094 && [ "$vlan" -ge 2 ] || exit 1
+  [ "$(get network.bpv$vlan.blaze_role)" = guest ] || exit 1
+  command -v bridge >/dev/null || exit 1
+  parent=$(get network.bpv$vlan.device);[ -n "$parent" ] || parent=$(get network.bpv$vlan.ifname)
+  expected=$parent.$vlan
+  # Ambiguous, local/permanent and stale entries cannot authorize a purchase.
+  actual=$(bridge fdb show br "$(guest)" | awk -v mac="$3" 'tolower($1)==mac && $0!~/permanent|self|stale/ {for(i=1;i<NF;i++)if($i=="dev")print $(i+1)}' | sort -u)
+  [ "$actual" = "$expected" ];;
+ *)exit 1;;
+esac
