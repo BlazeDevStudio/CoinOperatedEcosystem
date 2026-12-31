@@ -15,6 +15,7 @@ start_service() {
  address=$(uci -q get network.bpz.ipaddr) || return 1
  sh "$lib/bandwidth" || logger -t blazepiso "Bandwidth limiter unavailable"
  start_instance gate "$lib/gate"
+ start_instance domains /bin/sh "$lib/domain-rules" worker
  start_instance portal /usr/sbin/uhttpd -f -h "$lib/customer" -x /cgi-bin -p "$address:8088" -E /index.html
  start_instance controllers /usr/sbin/uhttpd -f -h "$lib/controller" -x /cgi-bin -p "$address:4455"
  start_instance webadmin /bin/sh "$lib/accounts" serve -f -h "$lib/secure" -x /cgi-bin -s "$address:8448" -C "/etc/blazepiso/web/$address/server.crt" -K "/etc/blazepiso/web/$address/server.key" -r "Blaze PisoWiFi"

@@ -12,21 +12,28 @@ nft list table inet blazepiso >/dev/null 2>&1 && replace='delete table inet blaz
 nft -f - <<NFT
 $replace
 table inet blazepiso {
+ set domain_allow { type ipv4_addr; flags timeout; }
+ set domain_block { type ipv4_addr; }
  set paid { type ipv4_addr . ether_addr; flags timeout; }
  set paid_ips { type ipv4_addr; flags timeout; }
  chain captive {
   type nat hook prerouting priority -105; policy accept;
   iifname "$iface" ip daddr $address tcp dport 443 redirect to :8448
   iifname "$iface" ip daddr $address tcp dport 80 redirect to :8088
+  iifname "$iface" ip daddr @domain_allow tcp dport { 80, 443 } return
   iifname "$iface" ip saddr . ether saddr @paid return
   iifname "$iface" tcp dport 80 redirect to :8088
  }
  chain gate {
   type filter hook forward priority -5; policy accept;
+  iifname "$iface" ip daddr @domain_block drop
+  oifname "$iface" ip saddr @domain_block drop
+  oifname "$iface" ip saddr @domain_allow tcp sport { 80, 443 } ct state established,related accept
   oifname "$iface" ip daddr @paid_ips accept
   oifname "$iface" drop
   iifname "$iface" oifname != "$uplink" drop
   iifname "$iface" ip daddr { 0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16, 224.0.0.0/4 } drop
+  iifname "$iface" ip daddr @domain_allow tcp dport { 80, 443 } meta mark set meta mark | 0x00400000 accept
   iifname "$iface" ip saddr . ether saddr @paid meta mark set meta mark | 0x00400000 accept
   iifname "$iface" drop
  }
@@ -39,6 +46,7 @@ NFT
 trap 'nft flush set inet blazepiso paid; nft flush set inet blazepiso paid_ips; exit' TERM INT
 while :; do
  exec 5>"$BP_DATA/session-policy.lock";flock -x 5
+ sh "$BP_HOME/domain-rules" sync || exit 1
  auth=$(BP_POLICY_LOCKED=1 sh "$BP_HOME/session-policy" sync) || exit 1
  neighbors=$(ip neigh show dev "$iface") || exit 1
  { echo 'flush set inet blazepiso paid'; echo 'flush set inet blazepiso paid_ips'

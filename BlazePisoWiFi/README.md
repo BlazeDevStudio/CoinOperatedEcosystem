@@ -1,6 +1,20 @@
-# Blaze PisoWiFi 0.7.0-lab.18
+# Blaze PisoWiFi 0.7.0-lab.19
 
 
+
+## Lab.19 domain rules, session transfer and hardware-aware networking
+
+**Domain access** provides up to 32 exact-hostname allow/block rules in all three profiles. The router resolves public IPv4 addresses and updates native nftables sets. Blocks apply to guest customers including paid sessions; they take priority over allowances. Before-payment access permits TCP 80/443 only. Add each required hostname separately. This lightweight destination-IP filtering does not inspect HTTPS hostnames, support wildcard trees, defeat encrypted DNS, or distinguish sites sharing an address. DNS failures preserve previous blocked addresses; allowances close after three minutes without a successful lookup. Runtime timestamps stay in RAM; unchanged DNS answers do not repeatedly write the ledger. Rules and cached blocks are included in settings backup/restore. Restored allowances wait for a fresh lookup.
+
+**Sessions → Move a session** transfers the entire remaining balance to an observed guest MAC/IP after a two-minute review. A paused session remains paused. Validity, data used, quota and speed limits move together; the source loses its balance. Destinations with existing time or policies are refused, as are active coin purchases. Kernel usage is settled before an atomic database move. Pending coin windows follow the new owner, so delayed authenticated receipts still credit once. Historical sales remain unchanged; transfers have their own history and admin audit. This is administrator-only, not a customer self-service sharing feature.
+
+**Wi-Fi access points** in Lite/Full appears only when the kernel detects supported radio hardware, checked every 15 seconds. Saved wireless sections alone do not qualify. Radio removal also invalidates a reviewed Wi-Fi change. A newly detected radio without a matching OpenWrt profile is identified; initialize that profile in native OpenWrt before creating its SSIDs. Driver installation and regulatory configuration are not performed automatically.
+
+First installation now supports a wired-only PC/SBC. It creates an empty guest bridge without inventing a Wi-Fi interface. From **VLANs & external APs**, bind a dedicated, unused Ethernet port directly to that bridge, or use the existing VLAN trunk workflow. The external AP must bridge clients and have its own DHCP server disabled. Existing management/WAN ports, addressed ports and already-enslaved ports are not moved. These changes retain the 120-second review/apply/rollback flow. UltraLight keeps its compact UI; advanced network forms remain in Lite/Full.
+
+The Full preview includes a **Simulate remove / insert Wi-Fi card** control and an offline domain-access test. Simulated DNS/neighbor data does not contact routers or external sites. Both previews include session transfers and domain editing. The updated installer embeds all three real packages. ESP firmware remains the lab.11 binary; no installation, flashing or physical tests were performed.
+
+Measured private package estimates: UltraLight **500 KiB + 384 KiB reserve = 884 KiB**, Lite **912 KiB + 1,024 KiB reserve**, Full **924 KiB + 1,024 KiB reserve**. The fresh compact ledger is **82 KiB**. These are eligibility estimates with required dependencies already installed, not guaranteed 1 MiB hardware fit. See [lab.19 test results](docs/Lab19-Test-Results.md).
 
 ## Lab.18 remaining admin functions
 
@@ -98,7 +112,7 @@ On the directly connected management network, enter the router address followed 
 
 For a fresh installation, the installer prefers 12.6.20.1 and chooses an unused alternative subnet if necessary. **Web login** shows the installed address. OpenWrt management stays on its original network. To move an existing guest subnet, finish active sessions and coin windows, then run `sh /usr/lib/blazepiso/set-address 12.6.20.1` over the management SSH connection. The lab gateway of 12.6.20.1 makes 12.6.20.0/24 local to the guest network and shadows those public destinations. Reconnect guest clients for a new DHCP lease and update each controller pairing to the new address.
 
-The required components are firewall4, nftables, a working routed upstream, an enabled AP-capable radio, SQLite 3.38 or newer, uhttpd and the OpenSSL command line. Account updates also require flock. Missing installable dependencies come from the router's configured package feeds. The lab build refuses flow offloading. It installs portable shell and web assets. No router image or bootloader is written. Resource checks use free writable space plus an allowance for dependencies and the ledger. Flash size is estimated from the mapped MTD region or a detected backing device where available.
+The required components are firewall4, nftables, a working routed upstream, an enabled AP-capable radio or a configured external AP guest link, SQLite 3.38 or newer, uhttpd and the OpenSSL command line. Account updates also require flock. Missing installable dependencies come from the router's configured package feeds. The lab build refuses flow offloading. It installs portable shell and web assets. No router image or bootloader is written. Resource checks use free writable space plus an allowance for dependencies and the ledger. Flash size is estimated from the mapped MTD region or a detected backing device where available.
 
 ## Operate
 

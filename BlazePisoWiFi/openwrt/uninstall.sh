@@ -16,7 +16,7 @@ for section in $(uci show network | sed -n 's/^network\.\(bpv[0-9][0-9]*\)=.*/\1
  id=${section#bpv};uci -q delete "network.$section" || true;uci -q delete "network.bpvb$id" || true;uci -q delete "network.bpn$id" || true
 done
 for pair in wireless.bpz dhcp.bpz firewall.bpz firewall.bpz_dns firewall.bpz_dhcp firewall.bpz_web firewall.bpz_guard firewall.bpz_event firewall.bpz_paid network.bpz network.bpzdev;do uci -q delete "$pair" || true;done
-for name in network wireless dhcp firewall;do uci commit "$name";done
+for name in network wireless dhcp firewall;do [ ! -f "/etc/config/$name" ] || uci commit "$name";done
 ubus call network reload >/dev/null
 /etc/init.d/dnsmasq restart
 /etc/init.d/firewall reload

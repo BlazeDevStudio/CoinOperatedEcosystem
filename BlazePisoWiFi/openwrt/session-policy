@@ -84,6 +84,15 @@ ensure() {
 }
 op=${1:-};shift || true
 case "$op" in
+ release)
+  [ "${BP_POLICY_LOCKED:-0}" = 1 ] && [ "$#" = 1 ] && mac_ok "$1" || exit 1
+  owner=$1;address=$(db "SELECT ip FROM session WHERE owner='$owner'")
+  if [ -n "$address" ];then
+   nft delete element inet blazepiso paid "{ $address . $owner }" 2>/dev/null || true
+   nft delete element inet blazepiso paid_ips "{ $address }" 2>/dev/null || true
+  fi
+  table=$(table_for "$owner");settle
+  nft delete table inet "$table" 2>/dev/null || true;;
  probe-quota)
   iface=$(guest);valid "$iface" '^[a-zA-Z0-9_.-]{1,15}$' || exit 1
   table=bp_policy_probe;quota=1048576;reserved=1048576;used=0;upload=0;download=0;address=192.0.2.1

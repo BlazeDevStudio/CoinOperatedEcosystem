@@ -41,3 +41,5 @@ html{background:var(--admin-background);color:#182c40}.station{background:var(--
 
 #ticket-sheet{display:none}@media print{body.station>*{display:none!important}body.station>#ticket-sheet{display:grid!important;grid-template-columns:repeat(2,1fr);gap:12px}#ticket-sheet section{break-inside:avoid;border:1px dashed #555;padding:16px;color:black;background:white}#ticket-sheet p{overflow-wrap:anywhere;font:14px monospace}}
 .station [hidden]{display:none!important}.report-switcher{display:flex;gap:.5rem;flex-wrap:wrap;margin-bottom:1rem}.station .report-switcher button{background:white;color:var(--admin-primary);border:1px solid var(--admin-primary)}.station .report-switcher button[aria-pressed=true]{background:var(--admin-primary);color:var(--admin-button-ink)}.station #access-role{font-size:.8rem;white-space:nowrap}.station tr:has([tabindex]){cursor:pointer}
+
+[data-radio-missing="1"]{display:none!important}

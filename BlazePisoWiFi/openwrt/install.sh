@@ -76,7 +76,7 @@ chmod 755 "$staged/gate" "$staged/driver" "$staged"/*/cgi-bin/*
 chmod -R a+rX "$staged/customer" "$staged/admin" "$staged/controller"
 mkdir -p "$staged/secure/admin" "$staged/secure/cgi-bin"
 for file in index.html base.css customer.js lpb.js customer.css;do [ -f "$staged/customer/$file" ] || continue;ln "$staged/customer/$file" "$staged/secure/$file";done
-for file in admin.js station.css designer.js slots.js accounts.js remote.js management.js network.js studio.js operations.js benefits.js session-policies.js plan-terms.js audit.js;do [ -f "$staged/admin/$file" ] || continue;ln "$staged/admin/$file" "$staged/secure/$file";done
+for file in admin.js station.css designer.js slots.js accounts.js remote.js management.js network.js studio.js operations.js benefits.js session-policies.js plan-terms.js audit.js access-rules.js;do [ -f "$staged/admin/$file" ] || continue;ln "$staged/admin/$file" "$staged/secure/$file";done
 for area in secure admin;do
  ln "$staged/customer/index.html" "$staged/$area/preview.html"
  ln "$staged/default-theme.json" "$staged/$area/default-theme.json"
@@ -91,7 +91,7 @@ ln "$staged/customer/cgi-bin/api" "$staged/secure/cgi-bin/api"
 ln "$staged/admin/cgi-bin/manage" "$staged/secure/cgi-bin/manage"
 sed 's|href="/|href="/pisowifiadmin/|g;s|src="/|src="/pisowifiadmin/|g' "$staged/admin/index.html" > "$staged/uplink/dashboard.html"
 sed 's|href="/customer.css"|href="/pisowifiadmin/customer.css"|;s|src="/customer.js"|src="/pisowifiadmin/customer.js"|;s|src="/lpb.js"|src="/pisowifiadmin/lpb.js"|' "$staged/customer/index.html" > "$staged/uplink/preview.html"
-for file in base.css station.css admin.js designer.js slots.js accounts.js remote.js management.js network.js studio.js operations.js benefits.js session-policies.js plan-terms.js audit.js customer.css customer.js lpb.js default-theme.json;do [ -f "$staged/admin/$file" ] || continue;ln "$staged/admin/$file" "$staged/uplink/$file";done
+for file in base.css station.css admin.js designer.js slots.js accounts.js remote.js management.js network.js studio.js operations.js benefits.js session-policies.js plan-terms.js audit.js access-rules.js customer.css customer.js lpb.js default-theme.json;do [ -f "$staged/admin/$file" ] || continue;ln "$staged/admin/$file" "$staged/uplink/$file";done
 chmod 755 "$staged/uplink-cgi/access";chmod -R a+rX "$staged/uplink" "$staged/uplink-cgi"
 sh "$staged/apply-schema" "$state/ledger.db" "$staged/schema.sql" "$edition" >/dev/null
 [ -s "$state/admin.key" ] || openssl rand -hex 32 > "$state/admin.key"
@@ -106,11 +106,9 @@ if [ "$managed" = 0 ];then
    subnet="$candidate";break
  done
  [ -n "$subnet" ] || { echo 'No unused guest subnet';exit 1; }
- radio=${1:-auto}
- if [ "$radio" = auto ];then
-  radio=$(uci show wireless | sed -n 's/^wireless\.\([a-zA-Z0-9_]*\)=wifi-device$/\1/p' | while read -r r;do [ "$(uci -q get wireless.$r.disabled || echo 0)" != 1 ] && { echo "$r";break; };done)
- fi
- [ -n "$radio" ] && [ "$(uci -q get "wireless.$radio")" = wifi-device ] || { echo 'A configured guest-capable radio is required'; exit 1; }
+ . "$staged/radio-hardware"
+ radio=$(radio_choose "${1:-auto}") || { echo 'The selected radio is not physically available';exit 1; }
+ [ "$radio" != none ] || echo 'Installing for an external AP. Bind an unused LAN port or VLAN from the admin network panel before admitting customers.'
  upstream=$(ip -4 route show default | awk 'NR==1{for(i=1;i<NF;i++)if($i=="dev"){print $(i+1);exit}}')
  case "$upstream" in ''|*[!a-zA-Z0-9._-]*) echo 'Select a working upstream first';exit 1;;esac
  ip link show br-blazeguest >/dev/null 2>&1 && { echo 'Guest bridge name already used';exit 1; }
@@ -141,6 +139,9 @@ add_list firewall.bpz.network='bpz'
 set firewall.bpz.input='REJECT'
 set firewall.bpz.output='ACCEPT'
 set firewall.bpz.forward='REJECT'
+CFG
+ if [ "$radio" != none ];then
+  uci batch <<CFG
 set wireless.bpz=wifi-iface
 set wireless.bpz.device='$radio'
 set wireless.bpz.mode='ap'
@@ -149,6 +150,7 @@ set wireless.bpz.ssid='Blaze PisoWiFi Lab'
 set wireless.bpz.encryption='none'
 set wireless.bpz.isolate='1'
 CFG
+ fi
  for spec in 'dns 53 tcp udp' 'dhcp 67 udp' 'web 8088 tcp' 'event 4455 tcp';do
   set -- $spec; s="firewall.bpz_$1";port=$2;shift 2
   uci set "$s=rule";uci set "$s.src=bpz";uci set "$s.dest_port=$port";uci set "$s.proto=$*";uci set "$s.target=ACCEPT"
@@ -163,7 +165,7 @@ CFG
  uci set firewall.bpz_guard.chain=forward
  printf '%s\n' 'iifname "br-blazeguest" meta mark & 0x00400000 == 0 drop' > "$state/forward-guard.nft"
  fw4 check
- for cfg in firewall network wireless dhcp;do uci commit "$cfg";done
+ for cfg in firewall network wireless dhcp;do [ ! -f "/etc/config/$cfg" ] || uci commit "$cfg";done
 fi
 if [ -d "$lib" ];then /etc/init.d/blazepiso stop; [ ! -d "$prior" ] || { echo 'Retained previous version requires repair';exit 1; };mv "$lib" "$prior";fi
 mv "$staged" "$lib"

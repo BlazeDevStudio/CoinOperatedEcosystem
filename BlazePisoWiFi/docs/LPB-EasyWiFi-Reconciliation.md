@@ -1,4 +1,4 @@
-# LPB / EasyWiFi reference reconciliation — lab.18
+# LPB / EasyWiFi reference reconciliation — lab.19
 
 Reference: owner-provided Blaze-admin-offline.html, LPB-admin-offline-WIP.html, Blaze-portal-editor.js and README in Blaze-LPB-Draft-2026-12-28. The bundled Blaze source retains the older editor; the current lab.12 network work was preserved. The README identifies browser-only CRUD and incomplete screens; those were not treated as working router features.
 
@@ -17,11 +17,11 @@ This is a feature-level reconciliation of the supplied recreation, not a claim o
 | Portal media | Implemented in lab.13 | Logo and background PNG/JPEG/WebP uploads, clear controls and live preview; 16 KiB each. General media picker and arbitrary asset archive import remain. |
 | Custom Sound | Implemented | Upload, preview, clear, repeat insertion sound; lab.13 adds independent mute switches retaining audio. |
 | Responsive preview | Implemented in lab.13 | Phone/tablet/available-width modes; mobile editor layout verified. |
-| VLAN / WAN / WiFi | Existing lab.12 | Native UCI forms with rollback; existing PVID changes, legacy switches, country/width and advanced Wi-Fi modes remain native. |
+| VLAN / WAN / WiFi | Extended in lab.19 | Hardware-detected Wi-Fi visibility, wired-only installation and direct unused Ethernet binding. Native UCI forms with rollback; existing PVID changes, legacy switches, country/width and advanced Wi-Fi modes remain native. |
 | Night Lamp | Existing | Per-controller on/off scheduling including midnight and manual override. |
 | Income Reports | Partial | Date/slot filters, CSV and chart exist; cloud income-credit enforcement is excluded. |
 | Logs | Partial | Receipt, collection and operator-adjustment logs exist. Both voucher lists now consistently show unused, used, revoked and expired codes. Lab.18 adds a bounded 500-entry administrative change history, filtering and CSV export; login/SSH monitoring remains. |
-| Other Settings / Domain Access | Remaining | Domain allow/block enforcement, sharing policies and explicit MAC transfer workflow require backend implementation. |
+| Other Settings / Domain Access | Implemented with limits in lab.19 | Exact-hostname DNS-resolved IPv4 allow/block rules; native guest enforcement, status, backup and preview simulation. No wildcard/TLS hostname filtering. Administrator-reviewed MAC/session transfer preserves balances, policy and late receipts; self-service sharing remains. |
 | General / Timezone | Partial | Lab.18 adds 446 named OpenWrt zones and configurable NTP servers with rollback. Historical TZif transitions and connectivity-gated portal policy remain. |
 | Backup / Restore | Partial | Settings export, installer restore and browser review/apply/cancel restoration now work. Full financial disaster recovery remains. Named-theme JSON export is separate. |
 | Remote Monitor / Net Speed Test | Remaining | Local diagnostics exist; authenticated remote reporting and measured throughput remain. |
@@ -89,3 +89,14 @@ Named timezones and NTP server configuration now work through native UCI. The ca
 The new administrator activity view works in all three editions. It records actor, command name, timestamp and outcome for authenticated changes, including denied permission checks and Accounts actions. It excludes submitted values and credentials. The latest 500 entries can be filtered/exported; financial tables are not pruned. Intent recording fails closed before an action, while an unrecorded completion remains visibly requested/interrupted. It does not monitor login failures, external root/SSH commands or provide tamper-proof evidence.
 
 Remaining substantive gaps include domain allow/block and walled-garden rules, MAC/session transfer, fair-queue shaping, per-vendo VLAN workflows, expanded portal asset/library tooling, authenticated remote monitoring, measured speed tests, dashboard software updates, hardware shutdown and full financial disaster recovery. No placeholder controls were added for those features. Router installation, network changes and ESP flashing remained paused.
+
+
+## Lab.19 implementation and recheck
+
+Domain access now has persistent exact-hostname allow/block rules, DNS resolution, native nftables enforcement and an offline simulator. Shared destination IPs are treated together. Blocks override paid access and allowances. Cached blocks survive DNS failure, while stale allowances close. Rules are bounded at 32 names, DNS work is separate from session accounting, and unchanged answers update RAM timestamps rather than flash. Backups restore rules and prior blocks; allowances await fresh lookup. Wildcard, per-URL and encrypted-DNS enforcement remain outside this implementation.
+
+Administrator-only session transfer moves remaining time and restrictions atomically to a currently observed guest device. It settles native quota usage, rejects occupied destinations, expires review tokens and records transfer history. Late pending coin windows follow the recipient without rewriting historical receipts or introducing a permanent MAC alias. Tests cover failed database commits, retry rejection, active-purchase refusal, stale reviews, paused balances and delayed duplicate receipts.
+
+Lite/Full now hides local AP controls without physical radio detection. Hot removal invalidates pending changes; hot insertion brings the page back on the next capability check. An unconfigured new radio still needs a native OpenWrt profile and driver support. Wired-only first installation is allowed; direct guest Ethernet binding only offers unused physical ports and retains rollback. Shared management/WAN ports are preserved. The preview simulates insertion/removal and LAN review/apply/rollback.
+
+Still outstanding: fair-queue shaping, per-vendo VLAN workflow, broader portal media tooling, remote monitoring, measured speed tests, dashboard updates, hardware shutdown, full financial disaster recovery and self-service sharing. Full LPB/EasyWiFi parity is not claimed. Router installation, network changes and ESP flashing remained paused.

@@ -1,0 +1,64 @@
+#!/bin/sh
+# Move a balance, never copy it. Lock order matches new_window (8 then 5).
+set -efu
+. /usr/lib/blazepiso/common
+umask 077
+actor=${REMOTE_USER:-root-tunnel};valid "$actor" '^[A-Za-z0-9_.-]{1,32}$' || exit 1
+fail() { echo "$*";exit 1; }
+candidates() {
+ ip neigh show dev "$(guest)" | awk '{m="";for(i=1;i<NF;i++)if($i=="lladdr")m=tolower($(i+1));if(m!=""&&$0!~/FAILED|INCOMPLETE/)print m"|"$1}' | sort -u
+}
+op=${1:-};shift || true
+case "$op" in candidates)candidates;exit;;history)db "SELECT datetime(stamp,'unixepoch','localtime'),source,destination,seconds,actor FROM session_transfer ORDER BY seq DESC LIMIT 100";exit;;esac
+exec 8>"$BP_DATA/slot-config.lock";flock -x 8
+exec 5>"$BP_DATA/session-policy.lock";flock -x 5
+snapshot() {
+ db "SELECT s.until_at,s.paused,s.ip,coalesce(p.valid_until,0),coalesce(p.quota_bytes,0),coalesce(p.upload_kib,0),coalesce(p.download_kib,0),coalesce(p.revision,0) FROM session s LEFT JOIN session_policy p ON p.owner=s.owner WHERE s.owner='$source'"
+}
+eligible() {
+ [ "$source" != "$destination" ] && mac_ok "$source" && mac_ok "$destination" && ip_ok "$address" || fail 'Choose two different customer devices.'
+ candidates | grep -Fxq "$destination|$address" || fail 'Destination is no longer on the guest network. Refresh connected devices.'
+ [ "$(db "SELECT count(*) FROM slot WHERE owner IN ('$source','$destination') AND target IS NOT NULL AND until_at>=unixepoch()-8")" = 0 ] || fail 'Finish the active coin purchase and wait eight seconds before transferring.'
+ [ "$(db "SELECT count(*) FROM session WHERE owner='$source' AND (until_at>unixepoch() OR paused>0)")" = 1 ] || fail 'The source has no remaining time.'
+ [ "$(db "SELECT count(*) FROM session_policy WHERE owner='$source' AND valid_until>0 AND valid_until<=unixepoch()")" = 0 ] || fail 'The source validity has expired.'
+ [ "$(db "SELECT count(*) FROM session WHERE owner='$destination' AND (until_at>unixepoch() OR paused>0)")" = 0 ] || fail 'Destination already has time. Balances are not merged.'
+ [ "$(db "SELECT count(*) FROM session_policy WHERE owner='$destination' AND (valid_until>0 OR quota_bytes>0 OR used_bytes>0 OR upload_kib>0 OR download_kib>0)")" = 0 ] || fail 'Destination already has a customer policy. Review it before transferring.'
+}
+review=/tmp/blazepiso-transfer
+mkdir -p "$review"
+case "$op" in
+ review)
+  [ "$#" = 3 ] || exit 1
+  source=$1;destination=$2;address=$3;eligible
+  token=$(random_hex);hex32 "$token" || exit 1
+  # Only one outstanding review per account; older files are bounded and private.
+  printf '%s\n%s\n%s\n%s\n%s\n%s\n' "$token" "$(($(date +%s)+120))" "$source" "$destination" "$address" "$(snapshot)" > "$review/$actor"
+  printf '%s\n' "$token"
+  db "SELECT 'Move '|| (max(0,until_at-unixepoch())+paused)||' seconds from '||owner||' to $destination ($address). Validity, used data and speed limits move with it. The old device loses access.' FROM session WHERE owner='$source'";;
+ apply)
+  [ "$#" = 1 ] && hex32 "$1" && [ -f "$review/$actor" ] || fail 'Review the transfer first.'
+  { read -r token;read -r expires;read -r source;read -r destination;read -r address;read -r before; } < "$review/$actor"
+  [ "$1" = "$token" ] && [ "$expires" -gt "$(date +%s)" ] || fail 'Transfer review expired.'
+  eligible
+  [ "$before" = "$(snapshot)" ] || fail 'Source changed since review. Review again.'
+  for owner in "$source" "$destination";do BP_POLICY_LOCKED=1 sh "$BP_HOME/session-policy" release "$owner" || fail 'Could not settle live data usage. No balance was moved.';done
+  # The assertions run under the write lock as well: a concurrent voucher or
+  # delayed receipt cannot be lost between review and this transaction.
+  db "BEGIN IMMEDIATE;
+  CREATE TEMP TABLE transfer_guard(ok INTEGER CHECK(ok=1));
+  INSERT INTO transfer_guard SELECT count(*) FROM session s LEFT JOIN session_policy p ON p.owner=s.owner WHERE s.owner='$source' AND (s.until_at>unixepoch() OR s.paused>0) AND (coalesce(p.valid_until,0)=0 OR p.valid_until>unixepoch()) AND (s.until_at||'|'||s.paused||'|'||s.ip||'|'||coalesce(p.valid_until,0)||'|'||coalesce(p.quota_bytes,0)||'|'||coalesce(p.upload_kib,0)||'|'||coalesce(p.download_kib,0)||'|'||coalesce(p.revision,0))='$before';
+  INSERT INTO transfer_guard SELECT NOT EXISTS(SELECT 1 FROM session WHERE owner='$destination' AND (until_at>unixepoch() OR paused>0));
+  INSERT INTO transfer_guard SELECT NOT EXISTS(SELECT 1 FROM session_policy WHERE owner='$destination' AND (valid_until>0 OR quota_bytes>0 OR used_bytes>0 OR upload_kib>0 OR download_kib>0));
+  INSERT INTO session_transfer(source,destination,stamp,seconds,actor) SELECT '$source','$destination',unixepoch(),max(0,until_at-unixepoch())+paused,'$actor' FROM session WHERE owner='$source';
+  INSERT INTO session SELECT '$destination','$address',until_at,paused FROM session WHERE owner='$source' ON CONFLICT(owner) DO UPDATE SET ip=excluded.ip,until_at=excluded.until_at,paused=excluded.paused;
+  DELETE FROM session_policy WHERE owner='$destination';
+  UPDATE session_policy SET owner='$destination',revision=revision+1 WHERE owner='$source';
+  UPDATE session SET until_at=0,paused=0 WHERE owner='$source';
+  UPDATE coin_window SET owner='$destination',ip='$address' WHERE owner='$source';
+  UPDATE collection SET owner='$destination',ip='$address',closed=1 WHERE owner='$source';
+  UPDATE slot SET target=NULL,owner=NULL,ip=NULL,until_at=0 WHERE owner='$source';
+  COMMIT;" >/dev/null || fail 'Transfer was not committed. Refresh and review again.'
+  rm -f "$review/$actor"
+  echo 'Session moved once. The destination is authorized within two seconds; a paused session remains paused.';;
+ *)exit 1;;
+esac

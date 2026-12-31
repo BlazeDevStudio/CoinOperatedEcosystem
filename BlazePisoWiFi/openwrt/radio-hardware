@@ -1,0 +1,34 @@
+#!/bin/sh
+# Read driver-registered PHYs, never infer hardware from a saved wifi-device.
+radio_root=${BP_RADIO_SYSFS:-/sys/class/ieee80211}
+radio_phys() { for phy in "$radio_root"/*;do [ ! -d "$phy" ] || printf '%s\n' "${phy##*/}";done; }
+radio_phy() {
+ section=$1
+ configured_phy=$(uci -q get "wireless.$section.phy" 2>/dev/null || :)
+ configured_path=$(uci -q get "wireless.$section.path" 2>/dev/null || :)
+ configured_mac=$(uci -q get "wireless.$section.macaddr" 2>/dev/null | tr A-F a-f)
+ for phy in "$radio_root"/*;do
+  [ -d "$phy" ] || continue
+  if [ -n "$configured_phy" ] && [ "$configured_phy" = "${phy##*/}" ];then printf '%s\n' "${phy##*/}";return;fi
+  physical_path=$(readlink -f "$phy/device" 2>/dev/null || :)
+  if [ -n "$configured_path" ];then case "$physical_path" in */"$configured_path")printf '%s\n' "${phy##*/}";return;;esac;fi
+  physical_mac=$(cat "$phy/macaddress" 2>/dev/null | tr A-F a-f)
+  if [ -n "$configured_mac" ] && [ "$configured_mac" = "$physical_mac" ];then printf '%s\n' "${phy##*/}";return;fi
+ done
+ return 1
+}
+
+radio_choose() {
+ requested=${1:-auto}
+ if [ "$requested" = none ];then echo none;return;fi
+ if [ "$requested" != auto ];then
+  case "$requested" in ''|*[!a-zA-Z0-9_]* )return 1;;esac
+  [ "$(uci -q get "wireless.$requested")" = wifi-device ] && radio_phy "$requested" >/dev/null || return 1
+  printf '%s\n' "$requested";return
+ fi
+ for r in $(uci -q show wireless 2>/dev/null | sed -n 's/^wireless\.\([a-zA-Z0-9_]*\)=wifi-device$/\1/p');do
+  [ "$(uci -q get wireless.$r.disabled 2>/dev/null || echo 0)" != 1 ] || continue
+  if radio_phy "$r" >/dev/null;then printf '%s\n' "$r";return;fi
+ done
+ echo none
+}

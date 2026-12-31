@@ -1,11 +1,13 @@
 #!/bin/sh
 # Native UCI network edits with review, compare-before-apply and persistent rollback.
-set -ef
+set -e
 umask 077
 export LC_ALL=C
 . /lib/functions.sh
 . /usr/share/libubox/jshn.sh
 home=${BP_NETWORK_HOME:-/usr/lib/blazepiso}
+. "$home/radio-hardware"
+netroot=${BP_NETWORK_SYSFS:-/sys/class/net}
 data=${BP_NETWORK_DATA:-/etc/blazepiso}
 state=$data/network-change
 review=${BP_NETWORK_REVIEW:-/tmp/blazepiso-network-review}
@@ -39,7 +41,8 @@ interface_json() {
  json_close_object
 }
 radio_json() {
- s=$1;json_add_object '';json_add_string id "$s"
+ s=$1;physical=$(radio_phy "$s") || return 0
+ json_add_object '';json_add_string id "$s";json_add_string phy "$physical"
  for f in band channel htmode country txpower disabled;do json_add_string "$f" "$(get wireless.$s.$f)";done
  json_add_array channels
  for channel in $(iwinfo "$s" freqlist 2>/dev/null | sed -n 's/.*Channel \([0-9][0-9]*\)).*/\1/p' | sort -nu);do json_add_string '' "$channel";done
@@ -48,6 +51,7 @@ radio_json() {
 }
 wifi_json() {
  s=$1;[ "$(get wireless.$s.mode)" = ap ] || return 0
+ radio_phy "$(get wireless.$s.device)" >/dev/null || return 0
  json_add_object '';json_add_string id "$s"
  for f in device network ssid encryption disabled hidden isolate;do json_add_string "$f" "$(get wireless.$s.$f)";done
  json_add_boolean managed "$([ "$(get wireless.$s.blaze_owned)" = 1 ] && echo 1 || echo 0)"
@@ -61,20 +65,44 @@ vlan_json() {
  for f in vid vlan device ifname ports;do json_add_string "$f" "$(get network.$s.$f)";done
  json_close_object
 }
+lan_available() {
+ devname "$1" && [ -e "$netroot/$1" ] && [ -e "$netroot/$1/device" ] && [ "$1" != "$upstream" ] || return 1
+ [ ! -d "$netroot/$1/wireless" ] && [ ! -d "$netroot/$1/bridge" ] && [ ! -e "$netroot/$1/master" ] || return 1
+ [ -z "$(ip -o addr show dev "$1")" ] && [ -z "$(ip route show dev "$1")" ] || return 1
+ for s in $(uci show network | sed -n 's/^network\.\([^.=]*\)=.*/\1/p');do
+  for f in device ifname ports;do for p in $(get network.$s.$f);do [ "$p" != "$1" ] || return 1;done;done
+ done
+}
+lan_edit() {
+ jfield port;jfield remove
+ devname "$port" && [ "$(cg network.bpzdev.type)" = bridge ] || fail 'Select a dedicated guest Ethernet port.'
+ if [ "$remove" = 1 ];then
+  case " $(cg network.bpzdev.blaze_lan_ports) " in *" $port "*);;*)fail 'Only Blaze-added direct ports can be removed.';;esac
+  cfg del_list "network.bpzdev.ports=$port";cfg del_list "network.bpzdev.blaze_lan_ports=$port"
+  echo "Detach $port from the guest bridge. Other LAN ports remain unchanged."
+ else
+  [ "$remove" = 0 ] && lan_available "$port" || fail 'Use an unassigned physical Ethernet port with no addresses, routes or bridge membership. Existing LAN/WAN ports are not moved.'
+  cfg add_list "network.bpzdev.ports=$port";cfg add_list "network.bpzdev.blaze_lan_ports=$port"
+  echo "Bind dedicated port $port directly to the PisoWiFi guest bridge. Connect an external AP in bridge mode with its DHCP server off. Clients use this server for DHCP and paid access."
+ fi
+ printf '%s|%s\n' "$port" "$remove" > "$review/lan"
+}
 inventory() {
  json_init;json_add_string upstream "$upstream"
  json_add_boolean pppoe "$([ -f /lib/netifd/proto/ppp.sh ] && command -v pppd >/dev/null && echo 1 || echo 0)"
  json_add_boolean guest "$([ "$(get network.bpzdev.type)" = bridge ] && echo 1 || echo 0)"
  json_add_boolean legacy_switch "$(uci show network | grep -q '=switch$' && echo 1 || echo 0)"
  json_add_array interfaces;config_load network;config_foreach interface_json interface;json_close_array
+ json_add_array hardware_phys;for p in $(radio_phys);do json_add_string '' "$p";done;json_close_array
  json_add_array radios;config_load wireless;config_foreach radio_json wifi-device;json_close_array
  json_add_array wifi;config_foreach wifi_json wifi-iface;json_close_array
  json_add_array vlans;config_load network;config_foreach vlan_json bridge-vlan;config_foreach vlan_json device;json_close_array
+ json_add_array lan_bindings;for p in $(get network.bpzdev.blaze_lan_ports);do json_add_string '' "$p";done;json_close_array
  json_add_array devices
- for path in /sys/class/net/*;do
+ for path in $netroot/*;do
   d=${path##*/};case "$d" in lo|wlan*|phy*|br-bpv*|*.*)continue;;esac
   [ ! -d "$path/wireless" ] || continue
-  json_add_object '';json_add_string id "$d";json_add_boolean bridge "$([ -d "$path/bridge" ] && echo 1 || echo 0)"
+  json_add_object '';json_add_string id "$d";json_add_boolean bindable "$(lan_available "$d" && echo 1 || echo 0)";json_add_boolean bridge "$([ -d "$path/bridge" ] && echo 1 || echo 0)"
   json_add_boolean filtering "$(cat "$path/bridge/vlan_filtering" 2>/dev/null || echo 0)"
   json_add_string master "$(basename "$(readlink "$path/master" 2>/dev/null)" 2>/dev/null || :)"
   json_add_array ports;for port in "$path"/brif/*;do [ -e "$port" ] && json_add_string '' "${port##*/}";done;json_close_array
@@ -88,7 +116,8 @@ inventory() {
 wifi_edit() {
  jfield id;jfield radio;jfield network;jfield ssid;jfield encryption;jfield password;jfield disabled;jfield hidden;jfield isolate
  ident "$id" && ident "$radio" && ident "$network" || fail 'Invalid wireless selection.'
- [ "$(cg wireless.$radio)" = wifi-device ] || fail 'Radio not found.'
+ [ "$(cg wireless.$radio)" = wifi-device ] && radio_phy "$radio" >/dev/null || fail 'Radio hardware is no longer detected.'
+ printf '%s\n' "$radio" > "$review/radio"
  [ "$(cg network.$network)" = interface ] || fail 'Network not found. Create the VLAN network first.'
  old=$(cg wireless.$id)
  if [ -n "$old" ];then [ "$old" = wifi-iface ] && [ "$(cg wireless.$id.mode)" = ap ] || fail 'Only access-point profiles can be edited.'
@@ -139,7 +168,8 @@ wan_edit() {
 }
 radio_edit() {
  for f in id channel disabled txpower;do jfield "$f";done
- ident "$id" && [ "$(cg wireless.$id)" = wifi-device ] || fail 'Select a detected radio.'
+ ident "$id" && [ "$(cg wireless.$id)" = wifi-device ] && radio_phy "$id" >/dev/null || fail 'Select a physically detected radio.'
+ printf '%s\n' "$id" > "$review/radio"
  case "$disabled" in 0|1);;*)fail 'Invalid radio switch.';;esac
  uint "$txpower" 0 30 || fail 'Power must be 0-30 dBm; the driver enforces its regulatory limit.'
  if [ "$channel" != auto ] && [ "$channel" != "$(cg wireless.$id.channel)" ];then
@@ -152,21 +182,21 @@ radio_edit() {
 vlan_edit() {
  jfield vid;jfield parent;jfield role;jfield ports
  uint "$vid" 2 4094 && devname "$parent" || fail 'Select VLAN ID 2-4094 and a detected parent.'
- [ -e "/sys/class/net/$parent" ] && [ ! -d "/sys/class/net/$parent/wireless" ] || fail 'Parent device is unavailable.'
- [ ! -e "/sys/class/net/$parent/master" ] || fail 'Use the VLAN-filtered bridge, not one of its enslaved ports.'
+ [ -e "$netroot/$parent" ] && [ ! -d "$netroot/$parent/wireless" ] || fail 'Parent device is unavailable.'
+ [ ! -e "$netroot/$parent/master" ] || fail 'Use the VLAN-filtered bridge, not one of its enslaved ports.'
  case "$parent" in lo|phy*|wlan*|br-blazeguest|br-bpv*|*.*)fail 'This device cannot be used as a VLAN trunk.';;esac
  case "$role" in ap|guest);;*)fail 'Select external AP bridge or PisoWiFi guest trunk.';;esac
  sid=bpv$vid;child=$parent.$vid;devname "$child" || fail 'Parent name is too long for this VLAN ID.'
- [ -z "$(cg network.$sid)" ] && [ ! -e "/sys/class/net/$child" ] || fail 'This VLAN already exists; it was not overwritten.'
- if [ "$(cat /sys/class/net/$parent/bridge/vlan_filtering 2>/dev/null || echo 0)" = 1 ];then
+ [ -z "$(cg network.$sid)" ] && [ ! -e "$netroot/$child" ] || fail 'This VLAN already exists; it was not overwritten.'
+ if [ "$(cat $netroot/$parent/bridge/vlan_filtering 2>/dev/null || echo 0)" = 1 ];then
   [ -n "$ports" ] || fail 'Select at least one tagged trunk port.'
   put network.$sid bridge-vlan;put network.$sid.device "$parent";put network.$sid.vlan "$vid";put network.$sid.local 1
-  for port in $ports;do devname "$port" && [ -e "/sys/class/net/$parent/brif/$port" ] || fail 'A selected trunk port is not in this bridge.';cfg add_list "network.$sid.ports=$port:t";done
+  for port in $ports;do devname "$port" && [ -e "$netroot/$parent/brif/$port" ] || fail 'A selected trunk port is not in this bridge.';cfg add_list "network.$sid.ports=$port:t";done
   # Refuse duplicate bridge/VLAN combinations even if the kernel device is down.
   for s in $(uci show network | sed -n 's/^network\.\([^.=]*\)=bridge-vlan$/\1/p');do [ "$(get network.$s.device):$(get network.$s.vlan)" != "$parent:$vid" ] || fail 'VLAN ID already configured on this bridge.';done
  else
   ! uci show network | grep -q '=switch$' || fail 'This legacy switch needs native OpenWrt switch-port VLAN configuration first.'
-  [ ! -d "/sys/class/net/$parent/bridge" ] || fail 'Enable bridge VLAN filtering in native OpenWrt first; Blaze does not rewrite an existing bridge layout.'
+  [ ! -d "$netroot/$parent/bridge" ] || fail 'Enable bridge VLAN filtering in native OpenWrt first; Blaze does not rewrite an existing bridge layout.'
   [ -z "$ports" ] || fail 'Port selection is only for VLAN-filtered bridges.'
   put network.$sid device;put network.$sid.type 8021q;put network.$sid.ifname "$parent";put network.$sid.vid "$vid";put network.$sid.name "$child"
  fi
@@ -239,6 +269,8 @@ case "$op" in
   [ ! -d "$state" ] || fail 'Confirm or revert the pending network change first.'
   [ -f "$review/token" ] && [ "${2:-}" = "$(cat "$review/token")" ] || fail 'Review the settings again.'
   [ "$(date +%s)" -lt "$(cat "$review/expires")" ] || fail 'Review expired.'
+  [ ! -f "$review/radio" ] || radio_phy "$(cat "$review/radio")" >/dev/null || fail 'Radio removed since review. No changes applied.'
+  if [ -f "$review/lan" ];then IFS='|' read -r port removing < "$review/lan";[ "$removing" = 1 ] || lan_available "$port" || fail 'Ethernet port changed since review. Reload settings.';fi
   quietconfig;hashes > "$review/current";cmp -s "$review/baseline" "$review/current" || fail 'Network changed since review. Reload and review again.'
   mkdir -p "$state/before";cp "$review/token" "$state/token";echo $(($(date +%s)+120)) > "$state/expires"
   for f in network wireless blazepiso;do
@@ -259,7 +291,7 @@ case "$op" in
   hashes > "$review/baseline"
   request=$(cat);[ "${#request}" -le 4096 ] || fail 'Network request too large.'
   json_load "$request" || fail 'Invalid network request.';jfield kind
-  case "$kind" in wifi)summary=$(wifi_edit);;radio)summary=$(radio_edit);;wan)summary=$(wan_edit);;vlan)summary=$(vlan_edit);;remove)summary=$(remove_edit);;*)fail 'Unknown network change.';;esac
+  case "$kind" in lan)summary=$(lan_edit);;wifi)summary=$(wifi_edit);;radio)summary=$(radio_edit);;wan)summary=$(wan_edit);;vlan)summary=$(vlan_edit);;remove)summary=$(remove_edit);;*)fail 'Unknown network change.';;esac
   for f in network wireless blazepiso;do [ ! -f "$review/after/$f" ] || cfg commit "$f";done
   token=$(hexdump -n 16 -e '16/1 "%02x"' /dev/urandom);printf '%s' "$token" > "$review/token";echo $(($(date +%s)+600)) > "$review/expires"
   json_init;json_add_string token "$token";json_add_string summary "$summary";json_dump;;

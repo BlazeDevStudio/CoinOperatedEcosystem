@@ -19,6 +19,7 @@ EOF
 cat > /etc/config/wireless <<'EOF'
 config wifi-device 'radio0'
  option type 'mac80211'
+ option phy 'phy0'
  option channel '1'
  option band '2g'
 config wifi-iface 'existing'
@@ -41,11 +42,19 @@ review() { printf '%s' "$1" | net review > /tmp/review.json; token=$(jsonfilter 
 apply() { net apply "$token"; }
 waitready() { for i in 1 2 3 4 5 6 7 8;do [ ! -f /etc/blazepiso/network-change/reloaded ] || return 0;sleep 1;done;return 1; }
 reject() { if printf '%s' "$1" | net review;then echo 'INVALID REQUEST ACCEPTED';exit 1;fi; }
+export BP_RADIO_SYSFS=/tmp/radio-fixture;mkdir -p "$BP_RADIO_SYSFS"
+net inventory > /tmp/no-radio.json
+[ -z "$(jsonfilter -i /tmp/no-radio.json -e '@.radios[*].id')" ]
+mkdir "$BP_RADIO_SYSFS/phy0"
 net inventory > /tmp/inventory.json
 [ "$(jsonfilter -i /tmp/inventory.json -e '@.wifi[0].ssid')" = 'Keep Me' ]
 wifi='{"kind":"wifi","id":"bpw_test","radio":"radio0","network":"bpz","ssid":"Quotes '\'' $() WiFi","encryption":"psk2","password":"test-pass-12","disabled":"0","hidden":"0","isolate":"1"}'
 sha256sum /etc/config/network /etc/config/wireless > /tmp/before.sha
 review "$wifi"
+rmdir "$BP_RADIO_SYSFS/phy0"
+if apply;then echo 'REMOVED RADIO ACCEPTED';exit 1;fi
+reject "$wifi"
+mkdir "$BP_RADIO_SYSFS/phy0";review "$wifi"
 sha256sum -c /tmp/before.sha
 ! grep -q test-pass /tmp/review.json
 apply;waitready
@@ -113,4 +122,19 @@ printf '#!/bin/sh\nexit 1\n' > /tmp/net-fixtures/ubus
 apply;sleep 5
 [ "$(uci get wireless.bpw_test)" = wifi-iface ]
 [ ! -d /etc/blazepiso/network-change ]
+reject '{"kind":"lan","port":"lo","remove":"0"}'
+# Dedicated Ethernet fixture: no address, route, master, or existing UCI owner.
+export BP_NETWORK_SYSFS=/tmp/net-ports
+mkdir -p "$BP_NETWORK_SYSFS/eth2/device"
+printf '#!/bin/sh\nexit 0\n' > /tmp/net-fixtures/ip;chmod +x /tmp/net-fixtures/ip
+printf '#!/bin/sh\nexit 0\n' > /tmp/net-fixtures/ubus
+net inventory > /tmp/lan-inventory
+[ "$(jsonfilter -i /tmp/lan-inventory -e '@.devices[0].bindable')" = true ]
+review '{"kind":"lan","port":"eth2","remove":"0"}';apply;waitready
+[ "$(uci get network.bpzdev.ports)" = eth2 ]
+[ "$(uci get network.bpzdev.blaze_lan_ports)" = eth2 ]
+net confirm "$token"
+reject '{"kind":"lan","port":"eth2","remove":"0"}'
+review '{"kind":"lan","port":"eth2","remove":"1"}';apply;waitready;net rollback "$token"
+[ "$(uci get network.bpzdev.ports)" = eth2 ]
 echo NETWORK_SETTINGS_TESTS_PASSED

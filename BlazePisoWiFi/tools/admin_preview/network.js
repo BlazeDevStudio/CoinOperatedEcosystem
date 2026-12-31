@@ -1,21 +1,27 @@
 // Offline network model. Same controls and confirmation flow; no network requests.
 function demoNetwork(){
- station.network??={upstream:'wan',pppoe:true,guest:true,
+ station.network??={upstream:'wan',pppoe:true,guest:true,hardware_phys:['phy0','phy1'],
  interfaces:[{id:'wan',device:'wan',proto:'dhcp',wan:true,metric:'0',mtu:'1500'},{id:'lan',device:'br-lan',proto:'static',ipaddr:'192.168.68.60',netmask:'255.255.255.0'},{id:'bpz',device:'br-blazeguest',proto:'static',ipaddr:'12.6.20.1',netmask:'255.255.255.0'}],
  radios:[{id:'radio0',band:'2g',channel:'1',channels:['1','6','11'],htmode:'HT20',country:'PH',txpower:'20'},{id:'radio1',band:'5g',channel:'36',channels:['36','40','44','48'],htmode:'VHT40',country:'PH',txpower:'20'}],
  wifi:[{id:'bpz',device:'radio0',network:'bpz',ssid:'Blaze PisoWiFi Lab',encryption:'none',disabled:'0',hidden:'0',isolate:'1'}],
- devices:[{id:'br-lan',bridge:true,filtering:true,master:'',ports:['lan1','lan2','lan3']},{id:'wan',bridge:false,filtering:false,master:'',ports:[]}],vlans:[]};
+ lan_bindings:[],devices:[{id:'eth2',bridge:false,filtering:false,master:'',ports:[],bindable:true},{id:'br-lan',bridge:true,filtering:true,master:'',ports:['lan1','lan2','lan3']},{id:'wan',bridge:false,filtering:false,master:'',ports:[]}],vlans:[]};
  if(station.networkPending&&station.networkPending.expires<=Date.now()/1000){station.network=station.networkPending.before;delete station.networkPending;remember();}
  return station.network;
 }
 let networkReview=null;
 function mockNetwork(body){
  const op=body.split(' ')[0],n=demoNetwork(),fail=m=>{throw Error(m);},idOK=s=>/^[A-Za-z0-9_]{1,32}$/.test(s||''),ip=s=>/^\d+\.\d+\.\d+\.\d+$/.test(s||'')&&s.split('.').every(v=>Number(v)<=255&&!/^0\d/.test(v))&&![0,127].includes(Number(s.split('.')[0]))&&Number(s.split('.')[0])<224;
- if(op==='net-inventory')return JSON.stringify({...n,...(station.networkPending?{pending:{token:station.networkPending.token,expires:station.networkPending.expires}}:{})});
+ if(op==='net-inventory')return JSON.stringify({...n,hardware_phys:station.noWifi?[]:(n.hardware_phys||['phy0','phy1']),radios:station.noWifi?[]:n.radios,wifi:station.noWifi?[]:n.wifi,...(station.networkPending?{pending:{token:station.networkPending.token,expires:station.networkPending.expires}}:{})});
  if(op==='net-review'){
   if(station.networkPending)fail('Confirm or revert the pending network change first.');
   const d=JSON.parse(body.slice(11)),next=structuredClone(n);let summary='';
-  if(d.kind==='vlan'){
+  if(['wifi','radio'].includes(d.kind)&&station.noWifi)fail('No Wi-Fi hardware detected.');
+  if(d.kind==='lan'){
+   next.lan_bindings??=[];const device=next.devices.find(p=>p.id===d.port);
+   if(d.remove==='1'){if(!next.lan_bindings.includes(d.port))fail('Only Blaze-added direct ports can be removed.');next.lan_bindings=next.lan_bindings.filter(p=>p!==d.port);device.bindable=true;device.master='';}
+   else{if(d.remove!=='0'||!device?.bindable)fail('Use an unassigned physical Ethernet port.');next.lan_bindings.push(d.port);device.bindable=false;device.master='br-blazeguest';}
+   summary=(d.remove==='1'?'Detach ':'Bind ')+d.port+' to the guest bridge. Other LAN and WAN assignments remain unchanged.';
+  }else if(d.kind==='vlan'){
    const parent=n.devices.find(x=>x.id===d.parent);if(!Number.isInteger(Number(d.vid))||Number(d.vid)<2||Number(d.vid)>4094||!parent||!['ap','guest'].includes(d.role))fail('Select VLAN ID 2-4094 and a detected parent.');
    if(n.vlans.some(v=>(v.vlan||v.vid)===d.vid))fail('This VLAN already exists; it was not overwritten.');
    if(parent.filtering&&(!d.ports||d.ports.split(' ').some(p=>!parent.ports.includes(p))))fail('Select valid tagged trunk ports.');
@@ -43,10 +49,10 @@ function mockNetwork(body){
    if(d.id.startsWith('bpw_')&&next.wifi.some(w=>w.id===d.id&&w.managed))next.wifi=next.wifi.filter(w=>w.id!==d.id);
    else{const row=next.vlans.find(v=>v.id===d.id);if(!row)fail('Select a Blaze-created profile.');const vid=row.vlan||row.vid;if(next.wifi.some(w=>w.network==='bpn'+vid))fail('Remove or rebind its SSIDs before removing the VLAN.');next.vlans=next.vlans.filter(v=>v.id!==d.id);next.interfaces=next.interfaces.filter(i=>i.id!=='bpn'+vid);}summary='Remove only Blaze-created profile '+d.id+'.';
   }else fail('Unknown network operation.');
-  networkReview={token:crypto.randomUUID().replaceAll('-',''),next,baseline:JSON.stringify(n)};return JSON.stringify({token:networkReview.token,summary:summary+' Offline preview: changes affect this demo only.'});
+  networkReview={requiresRadio:['wifi','radio'].includes(d.kind),token:crypto.randomUUID().replaceAll('-',''),next,baseline:JSON.stringify(n)};return JSON.stringify({token:networkReview.token,summary:summary+' Offline preview: changes affect this demo only.'});
  }
  if(op==='net-apply'){
-  if(station.networkPending||!networkReview||body.split(' ')[1]!==networkReview.token||networkReview.baseline!==JSON.stringify(n))fail('Review the settings again.');
+  if(station.networkPending||!networkReview||(networkReview.requiresRadio&&station.noWifi)||body.split(' ')[1]!==networkReview.token||networkReview.baseline!==JSON.stringify(n))fail('Review the settings again.');
   station.networkPending={token:networkReview.token,expires:Math.floor(Date.now()/1000)+120,before:structuredClone(n)};station.network=networkReview.next;remember();return JSON.stringify({token:station.networkPending.token,expires:station.networkPending.expires});
  }
  if(op==='net-confirm'||op==='net-rollback'){

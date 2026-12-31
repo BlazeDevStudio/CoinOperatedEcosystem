@@ -1,0 +1,81 @@
+#!/bin/sh
+# Exact DNS hostnames -> IPv4 destination rules. Not an HTTPS hostname filter.
+set -efu
+. /usr/lib/blazepiso/common
+umask 077
+fail() { echo "$*";exit 1; }
+hostname_ok() {
+ [ "${#1}" -le 253 ] && printf '%s\n' "$1" | awk -F. 'NF<2{exit 1}{for(i=1;i<=NF;i++)if(length($i)<1||length($i)>63||$i!~/^[a-z0-9-]+$/||$i~/^-|-$/)exit 1;if($NF!~/[a-z]/)exit 1}'
+}
+public_ip() {
+ ip_ok "$1" && printf '%s\n' "$1" | awk -F. '$1==0||$1==10||$1==127||$1>=224||($1==100&&$2>=64&&$2<=127)||($1==169&&$2==254)||($1==172&&$2>=16&&$2<=31)||($1==192&&$2==168){exit 1}'
+}
+resolve() {
+ result=$(
+  file=$(mktemp /tmp/blazepiso-dns.XXXXXX) || exit 1
+  nslookup "$1" > "$file" 2>/dev/null & resolver=$!
+  (sleep 5;kill "$resolver" 2>/dev/null) 7>&- >/dev/null 2>&1 & watchdog=$!
+  rc=0;wait "$resolver" || rc=$?
+  kill "$watchdog" 2>/dev/null || :;wait "$watchdog" 2>/dev/null || :
+  cat "$file";rm -f "$file";exit "$rc"
+ ) || return 1
+ addresses=$(printf '%s\n' "$result" | awk '/^Name:/{answer=1}answer&&/^Address[ :]/ {for(i=2;i<=NF;i++){a=$i;sub(/#.*/,"",a);if(a~/^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/)print a}}' | sort -u)
+ found=0
+ for a in $addresses;do if public_ip "$a";then echo "$a";found=1;fi;done
+ [ "$found" = 1 ]
+}
+cache_sql() {
+ printf "DELETE FROM domain_address WHERE domain='%s';\n" "$domain"
+ for a in $addresses;do public_ip "$a" || exit 1;printf "INSERT INTO domain_address VALUES('%s','%s',unixepoch());\n" "$domain" "$a";done
+}
+runtime=/tmp/blazepiso-domain-stamps
+mkdir -p "$runtime"
+fresh_stamp() {
+ stamp=$2
+ if [ -f "$runtime/$1" ];then
+  cached=$(cat "$runtime/$1");valid "$cached" '^[0-9]{1,12}$' && [ "$cached" -gt "$stamp" ] && stamp=$cached || :
+ fi
+ printf '%s' "$stamp"
+}
+op=${1:-};shift || true
+case "$op" in
+ validate-name)hostname_ok "${1:-}";exit;;
+ validate-address)public_ip "${1:-}";exit;;
+ sync)
+  # Called by the gate under its policy lock. Atomic replacement: block wins.
+  rows=$(db "SELECT r.domain,r.mode,a.address,a.stamp FROM domain_rule r JOIN domain_address a USING(domain) WHERE r.enabled=1 ORDER BY r.mode,a.address")
+  { echo 'flush set inet blazepiso domain_allow';echo 'flush set inet blazepiso domain_block'
+    printf '%s\n' "$rows" | while IFS='|' read -r domain mode a stamp;do
+     [ -n "$mode" ] || continue;public_ip "$a" || exit 1
+     case "$mode" in allow)[ "$(fresh_stamp "$domain" "$stamp")" -gt "$(($(date +%s)-180))" ] || continue;echo "add element inet blazepiso domain_allow { $a timeout 5s }";;block)echo "add element inet blazepiso domain_block { $a }";;*)exit 1;;esac
+    done
+  } | awk '!seen[$0]++' | nft -f -;exit;;
+ list)db "SELECT r.domain,r.mode,r.enabled,coalesce(group_concat(a.address,','),''),coalesce(max(a.stamp),0) FROM domain_rule r LEFT JOIN domain_address a USING(domain) GROUP BY r.domain ORDER BY r.domain" | while IFS='|' read -r domain mode enabled addresses stamp;do [ -n "$domain" ] || continue;printf '%s|%s|%s|%s|%s\n' "$domain" "$mode" "$enabled" "$addresses" "$(fresh_stamp "$domain" "$stamp")";done;exit;;
+ worker)while :;do sh "$BP_HOME/domain-rules" refresh >/dev/null 2>&1 || :;sleep 60;done;;
+esac
+exec 7>"$BP_DATA/domain-rules.lock";flock -x 7
+case "$op" in
+ save)
+  [ "$#" = 3 ] || exit 1;domain=$1;mode=$2;enabled=$3
+  hostname_ok "$domain" || fail 'Use a lowercase hostname, such as example.com. No URLs or wildcards; add each required hostname separately.'
+  case "$mode" in allow|block);;*)exit 1;;esac;case "$enabled" in 0|1);;*)exit 1;;esac
+  [ "$(db "SELECT count(*) FROM domain_rule WHERE domain!='$domain'")" -lt 32 ] || fail 'The lightweight limit is 32 hostnames.'
+  sql=''
+  if [ "$enabled" = 1 ];then addresses=$(resolve "$domain") || fail 'No public IPv4 answer. The rule was not saved. Check DNS and the exact hostname.';sql=$(cache_sql);fi
+  db "BEGIN IMMEDIATE;INSERT INTO domain_rule VALUES('$domain','$mode',$enabled) ON CONFLICT(domain) DO UPDATE SET mode=excluded.mode,enabled=excluded.enabled;$sql COMMIT;" >/dev/null
+  [ "$enabled" != 1 ] || date +%s > "$runtime/$domain"
+  echo 'Domain rule saved. Enforcement refreshes within two seconds.';;
+ delete)
+  [ "$#" = 1 ] && hostname_ok "$1" || exit 1
+  db "BEGIN IMMEDIATE;DELETE FROM domain_rule WHERE domain='$1';DELETE FROM domain_address WHERE domain='$1';COMMIT;" >/dev/null;rm -f "$runtime/$1";echo 'Domain rule removed.';;
+ refresh)
+  domains=$(db 'SELECT domain FROM domain_rule WHERE enabled=1 ORDER BY domain')
+  for domain in $domains;do
+   if addresses=$(resolve "$domain");then
+    old=$(db "SELECT address FROM domain_address WHERE domain='$domain' ORDER BY address")
+    if [ "$old" != "$addresses" ];then sql=$(cache_sql);db "BEGIN IMMEDIATE;$sql COMMIT;" >/dev/null;fi
+    date +%s > "$runtime/$domain"
+   fi
+  done;;
+ *)exit 1;;
+esac

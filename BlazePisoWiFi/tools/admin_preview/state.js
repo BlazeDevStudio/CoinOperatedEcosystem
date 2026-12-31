@@ -11,6 +11,7 @@ function fresh(){
 }
 let station=getSaved(stateKey,null)||fresh();
 let actor='admin', users=new Map([['admin','review123']]);station.roles={};
+let transferReview=null;
 let coinWindow=getSaved('blaze-review-purchase',null), sequence=Date.now();
 const remember=()=>{persist(stateKey,station);persist('blaze-review-purchase',coinWindow);};
 const left=s=>s.held||Math.max(0,Math.ceil((s.end-Date.now())/1000));
@@ -52,7 +53,7 @@ function changeAccount(body){
 }
 async function mockAdmin(body){
  const first=body.split('\n')[0],op=first.split(' ')[0],action=op==='accounts'?first.replace(' ','-'):op;
- const changes=new Set('accounts-add accounts-edit accounts-remove accounts-role themes-save themes-delete net-apply net-confirm net-rollback coin-terms-save coin-terms-reset session-policy-save session-policy-reset system-action restore-apply bonus-save bonus-delete voucher-plan-save voucher-plan-delete voucher-plan-issue slot-rate-save slot-rate-reset customer-label-save controller-label-save voucher-policy-save appearance-save coin-policy-save session-manage voucher-batch lamp-save system-save publish rate revoke voucher remote-lamp remote-approve remote-save map-slot bandwidth'.split(' '));
+ const changes=new Set('domain-save domain-delete transfer-apply accounts-add accounts-edit accounts-remove accounts-role themes-save themes-delete net-apply net-confirm net-rollback coin-terms-save coin-terms-reset session-policy-save session-policy-reset system-action restore-apply bonus-save bonus-delete voucher-plan-save voucher-plan-delete voucher-plan-issue slot-rate-save slot-rate-reset customer-label-save controller-label-save voucher-policy-save appearance-save coin-policy-save session-manage voucher-batch lamp-save system-save publish rate revoke voucher remote-lamp remote-approve remote-save map-slot bandwidth'.split(' '));
  let entry;if(changes.has(action)){station.adminAudit??=[];entry=[station.auditSequence=(station.auditSequence||0)+1,new Date().toLocaleString(),actor,action,'requested'];station.adminAudit.unshift(entry);station.adminAudit=station.adminAudit.slice(0,500);remember();}
  try{const result=await mockAdminImpl(body);if(entry)entry[4]='completed';return result;}catch(e){if(entry)entry[4]='denied';throw e;}finally{if(entry)remember();}
 }
@@ -68,6 +69,24 @@ async function mockAdminImpl(body){
  const [op,a,b]=body.split(' ');
  if(body==='accounts'||body.startsWith('accounts '))return changeAccount(body);
  switch(op){
+ case 'domain-list':return (station.domains||[]).map(r=>[r.name,r.mode,r.enabled,r.addresses.join(','),r.stamp].join('|')).join('\n');
+ case 'domain-save':{
+  const enabled=body.split(' ')[3];demand(a?.length<=253&&a.split('.').length>=2&&a.split('.').every(l=>/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(l))&&/[a-z]/.test(a.split('.').at(-1)),'Use an exact lowercase hostname. No URLs or wildcards.');demand(['allow','block'].includes(b)&&['0','1'].includes(enabled),'Invalid rule');station.domains??=[];demand(station.domains.filter(r=>r.name!==a).length<32,'The lightweight limit is 32 hostnames.');
+  if(enabled==='1')demand(!a.endsWith('.invalid'),'No public IPv4 answer. The rule was not saved.');
+  const row={name:a,mode:b,enabled:+enabled,addresses:['203.0.113.'+(1+[...a].reduce((n,c)=>n+c.charCodeAt(0),0)%200)],stamp:Math.floor(Date.now()/1000)};station.domains=station.domains.filter(r=>r.name!==a).concat(row);remember();return 'Saved in the offline preview. Addresses are simulated; no DNS or router traffic was sent.';
+ }
+ case 'domain-delete':station.domains=(station.domains||[]).filter(r=>r.name!==a);remember();return 'Domain rule removed.';
+ case 'transfer-candidates':return station.sessions.map(r=>r.mac+'|'+r.ip).join('\n');
+ case 'transfer-history':return (station.transfers||[]).slice().reverse().map(r=>r.join('|')).join('\n');
+ case 'transfer-review':case 'transfer-apply':{
+  const applying=op==='transfer-apply';if(applying)demand(transferReview&&transferReview.actor===actor&&transferReview.token===a&&transferReview.expires>Date.now(),'Transfer review expired.');
+  const from=applying?transferReview.source:a,to=applying?transferReview.destination:b,ip=applying?transferReview.ip:body.split(' ')[3];
+  const source=station.sessions.find(r=>r.mac===from),dest=station.sessions.find(r=>r.mac===to),policy=customerPolicy(from),targetPolicy=customerPolicy(to);
+  demand(source&&dest&&dest.ip===ip&&from!==to,'Choose two different connected guest devices.');demand(left(source)>0,'Source has no remaining time.');demand(!policy.deadline||policy.deadline*1000>Date.now(),'Source validity has expired.');demand(!left(dest)&&!Object.values(targetPolicy).some(Number),'Destination already has time or a customer policy.');demand(!coinWindow||coinWindow.done||coinWindow.expires<Date.now()-8000||![from,to].includes(demoMac),'Finish the active coin purchase first.');
+  const fingerprint=JSON.stringify([source.end,source.held,source.ip,policy.deadline,policy.quota,policy.up,policy.down]);
+  if(!applying){transferReview={token:crypto.randomUUID().replaceAll('-',''),actor,source:from,destination:to,ip,expires:Date.now()+120000,fingerprint};return transferReview.token+'\nMove '+left(source)+' seconds to '+to+'. Validity, usage and speed limits move with it; old balance becomes zero.';}
+  demand(fingerprint===transferReview.fingerprint,'Source changed since review. Review again.');station.transfers??=[];station.transfers.push([new Date().toLocaleString(),from,to,left(source),actor]);dest.end=source.end;dest.held=source.held;source.end=0;source.held=0;station.customerPolicies??={};station.customerPolicies[to]={...policy};delete station.customerPolicies[from];transferReview=null;remember();return 'Session moved once in the offline preview.';
+ }
  case 'admin-audit':return (station.adminAudit||[]).map(r=>r.join('|')).join('\n');
  case 'coin-terms':return ['default',...Object.keys(station.slots)].map(id=>[id,...coinTerms(id),id==='default'||station.coinTerms?.[id]?1:0].join('|')).join('\n');
  case 'coin-terms-save':case 'coin-terms-reset':{
@@ -222,7 +241,7 @@ function guestCommand(action){
  remember();refresh();return op==='redeem'?'Voucher applied':op==='pulse'?'Demo coin received':'Session updated';
 }
 
-const backupFields=['seconds','cents','slots','slotRates','customerLabels','controllerLabels','plans','bonuses','idle','appearance','band','theme','coinTerms'];
+const backupFields=['seconds','cents','slots','slotRates','customerLabels','controllerLabels','plans','bonuses','idle','appearance','band','theme','coinTerms','domains'];
 function mockBackup(){const settings={slotRates:{},customerLabels:{},controllerLabels:{},plans:{},bonuses:[],idle:60,appearance:['#087da4','#12273c','#eef4fa','comfortable']};for(const key of backupFields)if(station[key]!==undefined)settings[key]=structuredClone(station[key]);return {format:'blaze-preview-settings-1',settings};}
 function validateMockBackup(data){
  const object=v=>v&&typeof v==='object'&&!Array.isArray(v),integer=(n,min,max)=>Number.isInteger(n)&&n>=min&&n<=max;
@@ -232,10 +251,19 @@ function validateMockBackup(data){
  for(const key of ['customerLabels','controllerLabels'])if(s[key]!==undefined)demand(object(s[key])&&Object.entries(s[key]).every(([id,label])=>(key==='customerLabels'?/^([0-9a-f]{2}:){5}[0-9a-f]{2}$/.test(id):Object.hasOwn(s.slots,id))&&typeof label==='string'&&new TextEncoder().encode(label).length<=192&&!/[|\n\r\0]/.test(label)),'Invalid display names.');
  if(s.slotRates!==undefined)demand(object(s.slotRates)&&Object.entries(s.slotRates).every(([id,v])=>Object.hasOwn(s.slots,id)&&Array.isArray(v)&&v.length===2&&integer(v[0],1,86400)&&integer(v[1],1,100000)),'Invalid controller rates.');
  if(s.plans!==undefined)demand(object(s.plans)&&Object.keys(s.plans).length<=20&&Object.entries(s.plans).every(([id,v])=>/^[A-Za-z0-9_-]{1,32}$/.test(id)&&!Object.hasOwn(Object.prototype,id)&&Array.isArray(v)&&(v.length===3||v.length===5)&&(!v[3]||integer(v[3],0,31536000))&&(!v[4]||integer(v[4],0,1099511627776))&&integer(v[0],1,2592000)&&integer(v[1],0,3650)&&integer(v[2],0,10000000)),'Invalid voucher templates.');
+ if(s.domains!==undefined)demand(Array.isArray(s.domains)&&s.domains.length<=32&&s.domains.every(r=>typeof r.name==='string'&&r.name.length<=253&&r.name.split('.').length>1&&r.name.split('.').every(l=>/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(l))&&['allow','block'].includes(r.mode)&&[0,1].includes(r.enabled)&&Array.isArray(r.addresses)&&r.addresses.every(a=>/^203\.0\.113\.[0-9]{1,3}$/.test(a))&&integer(r.stamp,0,4102444800)),'Invalid domain rules.');
  if(s.coinTerms!==undefined)demand(object(s.coinTerms)&&Object.entries(s.coinTerms).every(([id,v])=>(id==='default'||Object.hasOwn(s.slots,id))&&Array.isArray(v)&&v.length===2&&integer(v[0],0,31536000)&&integer(v[1],0,1073741824)),'Invalid coin terms.');
  if(s.bonuses!==undefined)demand(Array.isArray(s.bonuses)&&s.bonuses.length<=10&&s.bonuses.every((r,i)=>Array.isArray(r)&&[2,3].includes(r.length)&&integer(r[2]||0,0,31536000)&&integer(r[0],1,10000000)&&integer(r[1],1,2592000)&&(!i||(r[0]>s.bonuses[i-1][0]&&r[1]>=s.bonuses[i-1][1]&&(r[2]||0)>=(s.bonuses[i-1][2]||0)))),'Invalid bonus tiers.');
  if(s.idle!==undefined)demand(integer(s.idle,30,600),'Invalid inactivity window.');
  if(s.appearance!==undefined)demand(Array.isArray(s.appearance)&&s.appearance.length===4&&s.appearance.slice(0,3).every(c=>/^#[a-f0-9]{6}$/i.test(c))&&['compact','comfortable'].includes(s.appearance[3]),'Invalid appearance.');
  if(s.band!==undefined)demand(Array.isArray(s.band)&&s.band.length===2&&s.band.every(n=>integer(n,0,1000000)),'Invalid bandwidth.');
  demand(object(s.theme)&&Object.keys(s.theme).every(k=>Object.hasOwn(factoryTheme,k)&&typeof s.theme[k]==='string')&&new TextEncoder().encode(JSON.stringify(s.theme)).length<=196608,'Invalid portal design.');
+}
+
+function simulateDomainAccess(host,owner=demoMac,port=443){
+ const address='203.0.113.'+(1+[...host].reduce((n,c)=>n+c.charCodeAt(0),0)%200),rules=(station.domains||[]).filter(r=>r.enabled&&r.addresses.includes(address));
+ if(rules.some(r=>r.mode==='block'))return 'Blocked by domain destination rule.';
+ if([80,443].includes(+port)&&rules.some(r=>r.mode==='allow'&&r.stamp>Date.now()/1000-180))return 'Allowed before payment (simulated).';
+ const s=station.sessions.find(s=>s.mac===owner),p=customerPolicy(owner);
+ return s&&left(s)>0&&!s.held&&(!p.deadline||p.deadline*1000>Date.now())&&(!p.quota||p.used<p.quota)?'Allowed by paid session (simulated).':'Payment required (simulated).';
 }

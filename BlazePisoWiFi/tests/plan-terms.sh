@@ -83,5 +83,5 @@ BP_DEFER_RESTART=1 sh "$BP_HOME/restore" < "$BP_DATA/settings.tgz" | grep -q 'pr
 [ "$(db 'SELECT count(*) FROM receipt')" = 4 ]
 sh "$BP_HOME/apply-schema" "$BP_DATA/ultra.db" "$BP_HOME/schema.sql" UltraLight >/dev/null
 [ "$(sqlite3 "$BP_DATA/ultra.db" 'PRAGMA page_size')" = 1024 ]
-[ "$(wc -c < "$BP_DATA/ultra.db")" -le 81920 ]
+[ "$(wc -c < "$BP_DATA/ultra.db")" -le 90112 ]
 echo 'PASS coin and voucher terms, immutable snapshots, multi-coin grants, duplicate receipts, rollback, late receipt, exhausted top-up, restore and compact database'

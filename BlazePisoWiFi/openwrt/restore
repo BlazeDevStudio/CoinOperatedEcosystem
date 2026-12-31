@@ -105,6 +105,23 @@ if grep -qx bonus-tiers "$d/members";then
   last_amount=$amount;last_seconds=$seconds;last_validity=$validity
  done < "$d/bonus-tiers"
 fi
+if grep -qx domain-rules "$d/members";then
+ tar -xOf "$d/input.tar" domain-rules > "$d/domain-rules"
+ tar -xOf "$d/input.tar" domain-addresses > "$d/domain-addresses"
+ [ "$(wc -l < "$d/domain-rules")" -le 32 ] && [ "$(wc -l < "$d/domain-addresses")" -le 1024 ] || exit 1
+ echo 'DELETE FROM domain_rule;DELETE FROM domain_address;' >> "$d/sql"
+ while IFS='|' read -r domain mode enabled;do
+  [ -n "$domain" ] || continue;sh "$BP_HOME/domain-rules" validate-name "$domain" || exit 1
+  case "$mode" in allow|block);;*)exit 1;;esac;case "$enabled" in 0|1);;*)exit 1;;esac
+  printf "INSERT INTO domain_rule VALUES('%s','%s',%s);\n" "$domain" "$mode" "$enabled" >> "$d/sql"
+ done < "$d/domain-rules"
+ while IFS='|' read -r domain address;do
+  [ -n "$domain" ] || continue;sh "$BP_HOME/domain-rules" validate-name "$domain" && sh "$BP_HOME/domain-rules" validate-address "$address" || exit 1
+  grep -Fq "$domain|" "$d/domain-rules" || exit 1
+  # Old blocks survive restore; allowances wait for a new DNS answer.
+  printf "INSERT INTO domain_address VALUES('%s','%s',0);\n" "$domain" "$address" >> "$d/sql"
+ done < "$d/domain-addresses"
+fi
 if grep -qx portal.json "$d/members";then
  tar -xOf "$d/input.tar" portal.json > "$d/portal-input.json"
  BP_DATA="$d" sh "$BP_HOME/save-theme" < "$d/portal-input.json"
@@ -127,6 +144,7 @@ if [ "${1:-}" = check ];then
 fi
 # Store the financial-neutral changes in one transaction. Never replace the ledger.
 db "BEGIN IMMEDIATE;$sql COMMIT;"
+if grep -qx domain-rules "$d/members";then rm -f /tmp/blazepiso-domain-stamps/*;fi
 for key in "$d"/keys/*;do [ ! -f "$key" ] || cp "$key" "$BP_DATA/keys/";done
 for name in portal.json bandwidth admin-appearance;do
  [ ! -f "$d/$name" ] || { cp "$d/$name" "$BP_DATA/$name.new";mv "$BP_DATA/$name.new" "$BP_DATA/$name"; }
