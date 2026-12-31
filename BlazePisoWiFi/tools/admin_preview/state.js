@@ -51,8 +51,14 @@ function changeAccount(body){
  users.set(name,value);return 'Saved';
 }
 async function mockAdmin(body){
+ const first=body.split('\n')[0],op=first.split(' ')[0],action=op==='accounts'?first.replace(' ','-'):op;
+ const changes=new Set('accounts-add accounts-edit accounts-remove accounts-role themes-save themes-delete net-apply net-confirm net-rollback coin-terms-save coin-terms-reset session-policy-save session-policy-reset system-action restore-apply bonus-save bonus-delete voucher-plan-save voucher-plan-delete voucher-plan-issue slot-rate-save slot-rate-reset customer-label-save controller-label-save voucher-policy-save appearance-save coin-policy-save session-manage voucher-batch lamp-save system-save publish rate revoke voucher remote-lamp remote-approve remote-save map-slot bandwidth'.split(' '));
+ let entry;if(changes.has(action)){station.adminAudit??=[];entry=[station.auditSequence=(station.auditSequence||0)+1,new Date().toLocaleString(),actor,action,'requested'];station.adminAudit.unshift(entry);station.adminAudit=station.adminAudit.slice(0,500);remember();}
+ try{const result=await mockAdminImpl(body);if(entry)entry[4]='completed';return result;}catch(e){if(entry)entry[4]='denied';throw e;}finally{if(entry)remember();}
+}
+async function mockAdminImpl(body){
  const operation=body.split(/[ \n]/)[0],role=station.roles?.[actor]||'admin';
- const reads=['whoami','summary','overview','appearance-get','coin-policy-get','chart','periods','history','daily','report-range','slot-details','collection-log','adjustment-log','customer-labels','controller-labels','voucher-ledger','vouchers','voucher-plans','bonus-list','bonus-log','session-policy-list','session-policy-log','coin-terms'];
+ const reads=['admin-audit','whoami','summary','overview','appearance-get','coin-policy-get','chart','periods','history','daily','report-range','slot-details','collection-log','adjustment-log','customer-labels','controller-labels','voucher-ledger','vouchers','voucher-plans','bonus-list','bonus-log','session-policy-list','session-policy-log','coin-terms'];
  const writes=['session-manage','customer-label-save','voucher','voucher-batch','voucher-policy-save','voucher-plan-issue'];
  demand(role==='admin'||reads.includes(operation)||(role==='operator'&&writes.includes(operation)),'This account does not have permission for that operation.');
 
@@ -62,6 +68,7 @@ async function mockAdmin(body){
  const [op,a,b]=body.split(' ');
  if(body==='accounts'||body.startsWith('accounts '))return changeAccount(body);
  switch(op){
+ case 'admin-audit':return (station.adminAudit||[]).map(r=>r.join('|')).join('\n');
  case 'coin-terms':return ['default',...Object.keys(station.slots)].map(id=>[id,...coinTerms(id),id==='default'||station.coinTerms?.[id]?1:0].join('|')).join('\n');
  case 'coin-terms-save':case 'coin-terms-reset':{
   demand(a==='default'||Object.hasOwn(station.slots,a),'Unknown controller');station.coinTerms??={};
@@ -78,9 +85,9 @@ async function mockAdmin(body){
   station.customerPolicies[a]=p;station.customerPolicyLog??=[];station.customerPolicyLog.push([new Date().toLocaleString(),a,op==='session-policy-reset'?'reset':'save',actor]);remember();return 'Customer policy saved. Offline traffic simulation uses these limits.';
  }
  case 'bonus-list':return (station.bonuses||[]).map(r=>r.join('|')).join('\n');
- case 'bonus-log':return (station.bonusAwards||[]).slice().reverse().slice(0,200).map(v=>[v.id,new Date(v.stamp).toLocaleString(),demoMac,v.slot,v.cents,v.seconds].join('|')).join('\n');
+ case 'bonus-log':return (station.bonusAwards||[]).slice().reverse().slice(0,200).map(v=>[v.id,new Date(v.stamp).toLocaleString(),demoMac,v.slot,v.cents,v.seconds,v.deadline||0].join('|')).join('\n');
  case 'bonus-save':case 'bonus-delete':{
-  const threshold=num(a,1,10000000),rows=(station.bonuses||[]).filter(r=>r[0]!==threshold);if(op==='bonus-save')rows.push([threshold,num(b,1,2592000)]);rows.sort((a,b)=>a[0]-b[0]);demand(rows.length<=10&&rows.every((r,i)=>!i||r[1]>=rows[i-1][1]),'Use up to ten tiers; larger purchases cannot receive a smaller bonus.');station.bonuses=rows;break;
+  const threshold=num(a,1,10000000),rows=(station.bonuses||[]).filter(r=>r[0]!==threshold);if(op==='bonus-save')rows.push([threshold,num(b,1,2592000),num(body.split(' ')[3]||'0',0,31536000)]);rows.sort((a,b)=>a[0]-b[0]);demand(rows.length<=10&&rows.every((r,i)=>!i||(r[1]>=rows[i-1][1]&&(r[2]||0)>=(rows[i-1][2]||0))),'Use up to ten tiers; larger purchases cannot receive a smaller bonus.');station.bonuses=rows;break;
  }
  case 'voucher-plans':return Object.entries(station.plans||{}).map(([name,v])=>[name,...v].join('|')).join('\n');
  case 'voucher-plan-save':case 'voucher-plan-delete':case 'voucher-plan-issue':{
@@ -88,7 +95,7 @@ async function mockAdmin(body){
   if(op==='voucher-plan-delete'){delete station.plans[a];break;}
   if(op==='voucher-plan-save'){demand(Object.keys(station.plans).length<20||Object.hasOwn(station.plans,a),'Keep up to twenty templates.');station.plans[a]=[num(b,1,2592000),num(body.split(' ')[3],0,3650),num(body.split(' ')[4],0,10000000),num(body.split(' ')[5]||'0',0,31536000),num(body.split(' ')[6]||'0',0,1099511627776)];break;}
   demand(Object.hasOwn(station.plans,a),'Choose an existing voucher template.');const [seconds,days,cents,validity=0,quota=0]=station.plans[a];
-  const batch=await mockAdmin('voucher-batch '+seconds+' '+num(b,1,100));station.voucherPolicies??={};for(const row of batch.split('\n')){const code=row.split('|')[0];station.voucherPolicies[code]={expires:days?Math.floor(Date.now()/1000)+days*86400:0,cents,revoked:false};station.voucherTerms??={};station.voucherTerms[code]=[validity,quota];}remember();return batch;
+  const batch=await mockAdminImpl('voucher-batch '+seconds+' '+num(b,1,100));station.voucherPolicies??={};for(const row of batch.split('\n')){const code=row.split('|')[0];station.voucherPolicies[code]={expires:days?Math.floor(Date.now()/1000)+days*86400:0,cents,revoked:false};station.voucherTerms??={};station.voucherTerms[code]=[validity,quota];}remember();return batch;
  }
  case 'slot-rates':return Object.keys(station.slots).map(id=>[id,...(station.slotRates?.[id]||[station.seconds,station.cents]),station.slotRates?.[id]?1:0].join('|')).join('\n');
  case 'slot-rate-save':case 'slot-rate-reset':demand(Object.hasOwn(station.slots,a),'Unknown controller');station.slotRates??={};if(op==='slot-rate-reset')delete station.slotRates[a];else station.slotRates[a]=[num(b,1,86400),num(body.split(' ')[3],1,100000)];break;
@@ -112,8 +119,15 @@ async function mockAdmin(body){
  case 'system-action':{
   demand(['restart','reboot'].includes(a)&&b===(station.system?.[0]||'Blaze-Demo'),'Type the current router name to confirm.');demand(!coinWindow||coinWindow.done||coinWindow.expires<=Date.now(),'Finish active coin purchases before restarting.');demand(!station.networkPending,'Confirm or roll back the pending network change first.');station.systemActions??=[];station.systemActions.push([new Date().toLocaleString(),a,actor,'Simulated request']);remember();return 'Simulated '+a+'. No router was contacted; balances and settings are retained.';
  }
- case 'system-get':return [...(station.system||['Blaze-Demo','PST-8','1']),new Date().toLocaleString(),'Offline preview lab.16'].join('\n');
- case 'system-save':station.system=body.split(' ').slice(1);break;
+ case 'system-zones':return (typeof factoryZones==='undefined'?[['UTC','UTC0'],['Asia/Manila','PST-8']]:factoryZones).map(r=>r.join('|')).join('\n');
+ case 'system-get':return [...(station.system||['Blaze-Demo','PST-8','1']),new Date().toLocaleString(undefined,{timeZone:station.systemZone||'Asia/Manila'})+' ('+(station.systemZone||'Asia/Manila')+')','Offline preview lab.18',station.systemZone||'Asia/Manila',(station.ntpServers||['0.openwrt.pool.ntp.org']).join(' ')].join('\n');
+ case 'system-save':{
+  const [,host,zone,ntp,servers='-']=body.split(' '),zones=typeof factoryZones==='undefined'?[['UTC','UTC0'],['Asia/Manila','PST-8']]:factoryZones;
+  demand(/^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$/.test(host),'Invalid router name');demand(['0','1'].includes(ntp),'Invalid NTP state');
+  const chosen=zones.find(r=>r[0]===zone)||zones.find(r=>r[1]===zone);demand(chosen||zone==='current','Choose a supported time zone.');
+  let list=station.ntpServers||['0.openwrt.pool.ntp.org'];if(servers!=='-'){list=servers.split(',');demand(list.length<=8&&list.every(n=>n.length<=253&&(!/^[0-9.]+$/.test(n)||(n.split('.').length===4&&n.split('.').every(x=>+x<=255)))&&n.split('.').every(x=>/^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$/.test(x))),'Enter up to eight NTP hostnames or IPv4 addresses.');}
+  station.system=[host,chosen?.[1]||station.system?.[1]||'PST-8',ntp];station.systemZone=chosen?.[0]||station.systemZone||'Asia/Manila';station.ntpServers=list;break;
+ }
  case 'bandwidth-get':return station.band.join(' ');
  case 'appearance-get':return (station.appearance||['#087da4','#12273c','#eef4fa','comfortable']).join(' ');
  case 'appearance-save':station.appearance=body.split(' ').slice(1);break;
@@ -200,7 +214,7 @@ function guestCommand(action){
  }
  if(op==='pulse'){
   demand(coinWindow&&!coinWindow.done&&coinWindow.expires>now,'Open a coin slot first.');
-  const n=num(arg||'1',1,255),w=coinWindow;w.pulses+=n;if(!w.started)w.started=now;grantAccess(demoMac,w.terms?.[0]||0,(w.terms?.[1]||0)*n,w.started);w.expires=now+(station.idle||60)*1000;credit(w.seconds*n);const bonus=Math.max(0,...(w.bonuses||[]).filter(r=>r[0]<=w.pulses*w.cents).map(r=>r[1]));credit(Math.max(0,bonus-(w.bonus||0)));w.bonus=bonus;if(bonus){station.bonusAwards??=[];const award={id:w.id,stamp:now,slot:w.slot,cents:w.pulses*w.cents,seconds:bonus},existing=station.bonusAwards.find(a=>a.id===w.id);if(existing)Object.assign(existing,award);else station.bonusAwards.push(award);}station.sales.push({slot:w.slot,stamp:now,pulses:n,cents:w.cents*n,seconds:w.seconds*n});
+  const n=num(arg||'1',1,255),w=coinWindow;w.pulses+=n;if(!w.started)w.started=now;grantAccess(demoMac,w.terms?.[0]||0,(w.terms?.[1]||0)*n,w.started);w.expires=now+(station.idle||60)*1000;credit(w.seconds*n);const bonus=Math.max(0,...(w.bonuses||[]).filter(r=>r[0]<=w.pulses*w.cents).map(r=>r[1]));credit(Math.max(0,bonus-(w.bonus||0)));w.bonus=bonus;const validity=Math.max(0,...(w.bonuses||[]).filter(r=>r[0]<=w.pulses*w.cents).map(r=>r[2]||0));grantAccess(demoMac,validity,0,w.started);if(bonus){station.bonusAwards??=[];const award={id:w.id,stamp:now,slot:w.slot,cents:w.pulses*w.cents,seconds:bonus,deadline:validity?Math.floor(w.started/1000)+validity:0},existing=station.bonusAwards.find(a=>a.id===w.id);if(existing)Object.assign(existing,award);else station.bonusAwards.push(award);}station.sales.push({slot:w.slot,stamp:now,pulses:n,cents:w.cents*n,seconds:w.seconds*n});
  }else if(op==='pause'){demand(!s.held&&left(s)>0,'No running session.');s.held=left(s);s.end=0;
  }else if(op==='resume'){demand(s.held,'No paused session.');s.end=now+s.held*1000;s.held=0;
  }else if(op==='redeem'){const code=Object.hasOwn(station.vouchers,arg)?arg:String(arg||'').toLowerCase();demand(Object.hasOwn(station.vouchers,code),'Voucher unavailable or already used.');const policy=station.voucherPolicies?.[code];demand(!policy?.revoked&&(!policy?.expires||policy.expires*1000>now),'Voucher unavailable or expired.');credit(station.vouchers[code]);grantAccess(demoMac,...(station.voucherTerms?.[code]||[0,0]));delete station.vouchers[code];if(station.issued?.[code])Object.assign(station.issued[code],{status:"Used",used:demoMac});}
@@ -219,7 +233,7 @@ function validateMockBackup(data){
  if(s.slotRates!==undefined)demand(object(s.slotRates)&&Object.entries(s.slotRates).every(([id,v])=>Object.hasOwn(s.slots,id)&&Array.isArray(v)&&v.length===2&&integer(v[0],1,86400)&&integer(v[1],1,100000)),'Invalid controller rates.');
  if(s.plans!==undefined)demand(object(s.plans)&&Object.keys(s.plans).length<=20&&Object.entries(s.plans).every(([id,v])=>/^[A-Za-z0-9_-]{1,32}$/.test(id)&&!Object.hasOwn(Object.prototype,id)&&Array.isArray(v)&&(v.length===3||v.length===5)&&(!v[3]||integer(v[3],0,31536000))&&(!v[4]||integer(v[4],0,1099511627776))&&integer(v[0],1,2592000)&&integer(v[1],0,3650)&&integer(v[2],0,10000000)),'Invalid voucher templates.');
  if(s.coinTerms!==undefined)demand(object(s.coinTerms)&&Object.entries(s.coinTerms).every(([id,v])=>(id==='default'||Object.hasOwn(s.slots,id))&&Array.isArray(v)&&v.length===2&&integer(v[0],0,31536000)&&integer(v[1],0,1073741824)),'Invalid coin terms.');
- if(s.bonuses!==undefined)demand(Array.isArray(s.bonuses)&&s.bonuses.length<=10&&s.bonuses.every((r,i)=>Array.isArray(r)&&r.length===2&&integer(r[0],1,10000000)&&integer(r[1],1,2592000)&&(!i||(r[0]>s.bonuses[i-1][0]&&r[1]>=s.bonuses[i-1][1]))),'Invalid bonus tiers.');
+ if(s.bonuses!==undefined)demand(Array.isArray(s.bonuses)&&s.bonuses.length<=10&&s.bonuses.every((r,i)=>Array.isArray(r)&&[2,3].includes(r.length)&&integer(r[2]||0,0,31536000)&&integer(r[0],1,10000000)&&integer(r[1],1,2592000)&&(!i||(r[0]>s.bonuses[i-1][0]&&r[1]>=s.bonuses[i-1][1]&&(r[2]||0)>=(s.bonuses[i-1][2]||0)))),'Invalid bonus tiers.');
  if(s.idle!==undefined)demand(integer(s.idle,30,600),'Invalid inactivity window.');
  if(s.appearance!==undefined)demand(Array.isArray(s.appearance)&&s.appearance.length===4&&s.appearance.slice(0,3).every(c=>/^#[a-f0-9]{6}$/i.test(c))&&['compact','comfortable'].includes(s.appearance[3]),'Invalid appearance.');
  if(s.band!==undefined)demand(Array.isArray(s.band)&&s.band.length===2&&s.band.every(n=>integer(n,0,1000000)),'Invalid bandwidth.');

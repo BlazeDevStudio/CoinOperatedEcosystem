@@ -41,7 +41,7 @@ estimate=$(cat install-size-kib.txt)
 case "$estimate" in ''|*[!0-9]*)exit 1;;esac
 [ "$required" -ge "$estimate" ] || required=$estimate
 if [ "$edition" = UltraLight ];then
- for name in openssl sqlite3 uhttpd flock jsonfilter;do command -v "$name" >/dev/null || { echo "Ultra Light requires $name already installed in the base OS or external storage. Missing dependencies may exceed 1–2 MiB.";exit 1; };done
+ for name in openssl sqlite3 uhttpd flock jsonfilter;do command -v "$name" >/dev/null || { echo "Ultra Light requires $name already installed in the base OS or external storage. Missing dependencies may exceed 1â€“2 MiB.";exit 1; };done
  [ ! -f "$state/portal.json" ] || [ "$(wc -c < "$state/portal.json")" -le 8192 ] || { echo 'Export the existing large portal design and switch to the compact design before selecting Ultra Light.';exit 1; }
 fi
 for name in openssl sqlite3 uhttpd flock;do command -v "$name" >/dev/null || required=$((required+3072));done
@@ -76,7 +76,7 @@ chmod 755 "$staged/gate" "$staged/driver" "$staged"/*/cgi-bin/*
 chmod -R a+rX "$staged/customer" "$staged/admin" "$staged/controller"
 mkdir -p "$staged/secure/admin" "$staged/secure/cgi-bin"
 for file in index.html base.css customer.js lpb.js customer.css;do [ -f "$staged/customer/$file" ] || continue;ln "$staged/customer/$file" "$staged/secure/$file";done
-for file in admin.js station.css designer.js slots.js accounts.js remote.js management.js network.js studio.js operations.js benefits.js session-policies.js plan-terms.js;do [ -f "$staged/admin/$file" ] || continue;ln "$staged/admin/$file" "$staged/secure/$file";done
+for file in admin.js station.css designer.js slots.js accounts.js remote.js management.js network.js studio.js operations.js benefits.js session-policies.js plan-terms.js audit.js;do [ -f "$staged/admin/$file" ] || continue;ln "$staged/admin/$file" "$staged/secure/$file";done
 for area in secure admin;do
  ln "$staged/customer/index.html" "$staged/$area/preview.html"
  ln "$staged/default-theme.json" "$staged/$area/default-theme.json"
@@ -91,7 +91,7 @@ ln "$staged/customer/cgi-bin/api" "$staged/secure/cgi-bin/api"
 ln "$staged/admin/cgi-bin/manage" "$staged/secure/cgi-bin/manage"
 sed 's|href="/|href="/pisowifiadmin/|g;s|src="/|src="/pisowifiadmin/|g' "$staged/admin/index.html" > "$staged/uplink/dashboard.html"
 sed 's|href="/customer.css"|href="/pisowifiadmin/customer.css"|;s|src="/customer.js"|src="/pisowifiadmin/customer.js"|;s|src="/lpb.js"|src="/pisowifiadmin/lpb.js"|' "$staged/customer/index.html" > "$staged/uplink/preview.html"
-for file in base.css station.css admin.js designer.js slots.js accounts.js remote.js management.js network.js studio.js operations.js benefits.js session-policies.js plan-terms.js customer.css customer.js lpb.js default-theme.json;do [ -f "$staged/admin/$file" ] || continue;ln "$staged/admin/$file" "$staged/uplink/$file";done
+for file in base.css station.css admin.js designer.js slots.js accounts.js remote.js management.js network.js studio.js operations.js benefits.js session-policies.js plan-terms.js audit.js customer.css customer.js lpb.js default-theme.json;do [ -f "$staged/admin/$file" ] || continue;ln "$staged/admin/$file" "$staged/uplink/$file";done
 chmod 755 "$staged/uplink-cgi/access";chmod -R a+rX "$staged/uplink" "$staged/uplink-cgi"
 sh "$staged/apply-schema" "$state/ledger.db" "$staged/schema.sql" "$edition" >/dev/null
 [ -s "$state/admin.key" ] || openssl rand -hex 32 > "$state/admin.key"

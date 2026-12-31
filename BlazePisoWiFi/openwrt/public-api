@@ -13,7 +13,7 @@ case "${1:-}" in
     hex32 "$2" || deny
     revision="(SELECT p.revision FROM purchase_bonus p JOIN collection c ON c.id=p.purchase WHERE c.id='$2' AND c.owner='$mac' AND c.ip='$REMOTE_ADDR')"
    fi
-   reply "$(db "SELECT threshold,seconds FROM bonus_rule WHERE revision=$revision ORDER BY threshold")";;
+   reply "$(db "SELECT b.threshold,b.seconds,coalesce(v.seconds,0) FROM bonus_rule b LEFT JOIN bonus_validity v ON v.revision=b.revision AND v.threshold=b.threshold WHERE b.revision=$revision ORDER BY b.threshold")";;
  offers) reply "$(db "SELECT s.id,coalesce(l.label,s.id),CASE WHEN s.owner='$mac' AND s.ip='$REMOTE_ADDR' AND s.target IS NOT NULL AND s.until_at>=unixepoch()-8 THEN s.seconds ELSE coalesce(r.seconds,d.seconds) END,CASE WHEN s.owner='$mac' AND s.ip='$REMOTE_ADDR' AND s.target IS NOT NULL AND s.until_at>=unixepoch()-8 THEN s.cents ELSE coalesce(r.cents,d.cents) END,coalesce(w.validity,t.validity,g.validity,0),coalesce(w.quota,t.quota,g.quota,0) FROM slot s CROSS JOIN rate d LEFT JOIN slot_rate r ON r.slot=s.id LEFT JOIN controller_label l ON l.slot=s.id LEFT JOIN window_terms w ON w.target=s.target AND s.owner='$mac' AND s.ip='$REMOTE_ADDR' AND s.until_at>=unixepoch()-8 LEFT JOIN rate_terms t ON t.scope=s.id LEFT JOIN rate_terms g ON g.scope='default' ORDER BY s.id")";;
  identity) reply "$REMOTE_ADDR|$mac";;
  collect) [ ! -d /tmp/blazepiso-system-action ] || deny 'Station maintenance is in progress. Try again shortly.'

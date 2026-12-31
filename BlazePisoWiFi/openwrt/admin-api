@@ -2,6 +2,7 @@
 set -efu
 export LC_ALL=C
 . /usr/lib/blazepiso/common
+unset BP_AUDIT_ID
 # Listener bound to router loopback, accessed through the authenticated SSH tunnel.
 admin_key=$(cat "$BP_DATA/admin.key") || deny
 if [ "${HTTPS:-}" = on ] && [ "${SERVER_PORT:-}" = 8448 ];then
@@ -12,6 +13,12 @@ else
 fi
 read_post 196608 || deny
 op=$(printf '%s\n' "$body" | head -n1);op=${op%% *}
+audit_op=$op
+if [ "$op" = accounts ];then audit_op=$(printf '%s\n' "$body" | head -n1 | tr ' ' '-');fi
+case "$audit_op" in accounts-add|accounts-edit|accounts-remove|accounts-role|themes-save|themes-delete|net-apply|net-confirm|net-rollback|coin-terms-save|coin-terms-reset|session-policy-save|session-policy-reset|system-action|restore-apply|bonus-save|bonus-delete|voucher-plan-save|voucher-plan-delete|voucher-plan-issue|slot-rate-save|slot-rate-reset|customer-label-save|controller-label-save|voucher-policy-save|appearance-save|coin-policy-save|session-manage|voucher-batch|lamp-save|system-save|publish|rate|revoke|voucher|remote-lamp|remote-approve|remote-save|map-slot|bandwidth)
+ BP_AUDIT_ID=$(sh "$BP_HOME/admin-audit" begin "$audit_op") || deny 'Could not record this administrative request. Check writable storage.'
+ valid "$BP_AUDIT_ID" '^[1-9][0-9]{0,15}$' || deny
+ export BP_AUDIT_ID;trap 'audit_finish interrupted' EXIT;;esac
 sh "$BP_HOME/access-policy" "$op" || deny 'This account does not have permission for that operation.'
 case "$body" in accounts|'accounts '*) printf '%s\n' "$body" | sh "$BP_HOME/accounts";exit;;esac
 case "$body" in 'themes-save '*)
@@ -24,6 +31,7 @@ case "$body" in 'net-review '*)
 IFS=' '; set -- $body
 full() { [ "$(cat "$BP_HOME/edition")" = Full ] || deny 'Full edition required'; }
 case "${1:-}" in
+ admin-audit) r=$(sh "$BP_HOME/admin-audit" list) || deny;reply "$r";;
  coin-terms|coin-terms-save|coin-terms-reset) r=$(sh "$BP_HOME/plan-terms" "$@" 2>&1) || deny "${r:-Invalid purchase terms}";reply "$r";;
  session-policy-list|session-policy-save|session-policy-reset|session-policy-log)
   op=${1#session-policy-};shift;r=$(sh "$BP_HOME/session-policy" "$op" "$@" 2>&1) || deny "${r:-Invalid customer policy}";reply "$r";;
@@ -46,7 +54,7 @@ case "${1:-}" in
    r=$(sh "$BP_HOME/admin-operations" "$@" 2>&1) || deny "${r:-Invalid settings}"
    reply "$r";;
  backup-export) r=$(sh "$BP_HOME/backup") || deny;reply "$r";;
- system-get|system-save)
+ system-get|system-save|system-zones)
    op=${1#system-};shift
    r=$(sh "$BP_HOME/system-settings" "$op" "$@" 2>&1) || deny "${r:-System settings unavailable}"
    reply "$r";;

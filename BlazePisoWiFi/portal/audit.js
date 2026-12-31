@@ -1,0 +1,9 @@
+(()=>{
+ const box=document.createElement('section');box.innerHTML='<h2>Administrator activity</h2><p>Latest 500 authenticated change requests. Passwords, keys and submitted values are never included. Requested or interrupted means completion was not recorded; inspect the affected setting before retrying.</p><div class="row"><label>Filter account, action or outcome<input id="audit-filter" type="search"></label><button id="audit-refresh">Refresh activity</button><button id="audit-export">Export visible activity CSV</button></div><output id="audit-status"></output><div class="scroll"><table><thead><tr><th>ID</th><th>Router time</th><th>Account</th><th>Action</th><th>Outcome</th></tr></thead><tbody id="audit-rows"></tbody></table></div>';el('logs').append(box);
+ let rows=[];const visible=()=>rows.filter(r=>r.join(' ').toLowerCase().includes(el('audit-filter').value.trim().toLowerCase()));
+ function render(){const table=el('audit-rows');table.replaceChildren();for(const row of visible())tableRow(table,row);el('audit-status').textContent=visible().length+' request(s) shown';}
+ async function load(){try{rows=(await command('admin-audit')).split('\n').filter(Boolean).map(r=>r.split('|'));render();}catch(e){el('audit-status').textContent=e.message;}}
+ el('audit-refresh').onclick=load;el('audit-filter').oninput=render;
+ el('audit-export').onclick=()=>{const data=[['ID','Router time','Account','Action','Outcome'],...visible()].map(r=>r.map(c=>'"'+String(c).replaceAll('"','""')+'"').join(',')).join('\r\n'),a=document.createElement('a'),url=URL.createObjectURL(new Blob([data],{type:'text/csv;charset=utf-8'}));a.href=url;a.download='Blaze-admin-activity.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
+ window.addEventListener('hashchange',()=>{if(location.hash==='#logs')load();});if(location.hash==='#logs')load();
+})();

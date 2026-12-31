@@ -1,6 +1,8 @@
 PRAGMA journal_mode=DELETE;
 PRAGMA synchronous=FULL;
 BEGIN IMMEDIATE;
+CREATE TABLE IF NOT EXISTS admin_audit(seq INTEGER PRIMARY KEY,stamp INTEGER NOT NULL,actor TEXT NOT NULL,action TEXT NOT NULL,state TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS bonus_validity(revision INTEGER NOT NULL,threshold INTEGER NOT NULL,seconds INTEGER NOT NULL CHECK(seconds BETWEEN 0 AND 31536000),PRIMARY KEY(revision,threshold));
 CREATE TABLE IF NOT EXISTS rate_terms(scope TEXT PRIMARY KEY,validity INTEGER NOT NULL CHECK(validity BETWEEN 0 AND 31536000),quota INTEGER NOT NULL CHECK(quota BETWEEN 0 AND 1073741824));
 CREATE TABLE IF NOT EXISTS voucher_plan_terms(name TEXT PRIMARY KEY,validity INTEGER NOT NULL CHECK(validity BETWEEN 0 AND 31536000),quota INTEGER NOT NULL CHECK(quota BETWEEN 0 AND 1099511627776));
 CREATE TABLE IF NOT EXISTS voucher_terms(code TEXT PRIMARY KEY,validity INTEGER NOT NULL,quota INTEGER NOT NULL);
@@ -73,6 +75,13 @@ CREATE TRIGGER grant_time AFTER INSERT ON receipt BEGIN
  CASE WHEN w.validity=0 THEN 0 ELSE coalesce(p.started,NEW.stamp)+w.validity END,w.quota*NEW.pulses
  FROM window_terms w LEFT JOIN collection_ticket t ON t.target=w.target LEFT JOIN purchase_terms p ON p.purchase=t.purchase
  WHERE w.target=NEW.target AND (w.validity>0 OR w.quota>0);
+ INSERT INTO access_grant
+ SELECT 'bonus:'||NEW.slot||':'||NEW.nonce,NEW.owner,NEW.stamp,p.started+max(v.seconds),0
+ FROM purchase_terms p JOIN purchase_bonus b ON b.purchase=p.purchase
+ JOIN bonus_validity v ON v.revision=b.revision
+ WHERE p.purchase=(SELECT purchase FROM collection_ticket WHERE target=NEW.target)
+ AND v.threshold<=(SELECT sum(r.cents) FROM receipt r JOIN collection_ticket t ON t.target=r.target WHERE t.purchase=p.purchase)
+ GROUP BY p.purchase HAVING max(v.seconds)>0;
  UPDATE slot SET target=lower(hex(randomblob(16))),until_at=unixepoch()+(SELECT idle_seconds FROM coin_policy WHERE id=1)
  WHERE id=NEW.slot AND target=NEW.target AND until_at>=unixepoch()-8
  AND EXISTS(SELECT 1 FROM collection c JOIN collection_ticket t ON t.purchase=c.id

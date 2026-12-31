@@ -1,0 +1,11 @@
+#!/bin/sh
+set -eu
+. /usr/lib/blazepiso/common
+case "${1:-}" in
+ list) db "SELECT seq,datetime(stamp,'unixepoch','localtime'),actor,action,state FROM admin_audit ORDER BY seq DESC LIMIT 500";;
+ begin)
+  action=${2:-};actor=${REMOTE_USER:-root-tunnel}
+  valid "$action" '^[a-z-]{1,40}$' && valid "$actor" '^[A-Za-z0-9_.-]{1,32}$' || exit 1
+  db "BEGIN IMMEDIATE;INSERT INTO admin_audit(stamp,actor,action,state) VALUES(unixepoch(),'$actor','$action','requested');SELECT last_insert_rowid();DELETE FROM admin_audit WHERE seq NOT IN(SELECT seq FROM admin_audit ORDER BY seq DESC LIMIT 500);COMMIT;";;
+ *)exit 1;;
+esac

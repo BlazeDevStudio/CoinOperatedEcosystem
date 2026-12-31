@@ -1,5 +1,20 @@
-# Blaze PisoWiFi 0.7.0-lab.17
+# Blaze PisoWiFi 0.7.0-lab.18
 
+
+
+## Lab.18 remaining admin functions
+
+**Coin rate → Purchase bonuses** now has bonus validity hours. Reaching a tier adds its extra time and offers a deadline measured from the first confirmed coin in that purchase. Later pulses and retries do not restart that clock. A larger tier can extend the deadline; a bonus never shortens an existing customer deadline. Zero adds no deadline. Opening a purchase snapshots both time and validity tiers. Settings backup/restore, customer rate dialogs and bonus history include the validity term. Existing customers must still be eligible to open a purchase; configure the base coin-plan validity when an expired customer needs to renew access.
+
+**System settings** now provides 446 named OpenWrt timezones and up to eight NTP server hostnames or IPv4 addresses. The selected zone is mapped to OpenWrt's native POSIX timezone rule; this is not a bundled historical TZif database. Existing custom rules are preserved unless replaced explicitly. Changes use staged UCI configuration, with the previous configuration restored if system/time-service reload fails. The preview saves the same settings and displays time in the selected zone without contacting a time server. Lite and Full include the named-zone catalog and UI; UltraLight retains its compact UI.
+
+**Activity logs → Administrator activity** shows the latest 500 authenticated administrative change requests, including account changes and role-denied attempts. Filter by account/action/outcome and export visible rows as CSV. Passwords, keys, request bodies and response contents are excluded. The backend records intent before allowing a mutation; if that write fails, the mutation is refused. Completion/denial updates the existing row. Requested/interrupted means completion was not recorded and must be checked before retrying. This is bounded operational history, not a tamper-proof financial audit or SSH/login monitor. Root commands outside the admin API are not captured. Financial records are never pruned by this retention policy. All three profiles include this activity view.
+
+Restore review now detects changes to coin terms, voucher-plan terms and bonus validity made since review. Re-review the backup if any of those settings change.
+
+The measured private UltraLight budget is now **464 KiB + 384 KiB reserve = 848 KiB**, with a **76 KiB** fresh database and required dependencies already installed. Lite and Full package estimates are 876 and 888 KiB respectively, plus their 1,024 KiB reserve and any missing dependencies. Hardware fit remains unverified. Router installation and ESP flashing stayed paused; the ESP BIN is unchanged from lab.11.
+
+See [lab.18 test results](docs/Lab18-Test-Results.md) and [timezone source/license information](docs/Timezones-Provenance.md). Remaining management gaps are tracked in the reconciliation document; full commercial parity is not claimed.
 
 ## Lab.17 purchase terms and Ultra Light
 

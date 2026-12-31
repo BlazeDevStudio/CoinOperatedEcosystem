@@ -1,4 +1,4 @@
-# LPB / EasyWiFi reference reconciliation — lab.16
+# LPB / EasyWiFi reference reconciliation — lab.18
 
 Reference: owner-provided Blaze-admin-offline.html, LPB-admin-offline-WIP.html, Blaze-portal-editor.js and README in Blaze-LPB-Draft-2026-12-28. The bundled Blaze source retains the older editor; the current lab.12 network work was preserved. The README identifies browser-only CRUD and incomplete screens; those were not treated as working router features.
 
@@ -8,9 +8,9 @@ This is a feature-level reconciliation of the supplied recreation, not a claim o
 | --- | --- | --- |
 | Home / dashboard | Existing | Live sessions, sales, controller counts and seven-day chart. |
 | My Profile / Guest Account | Partial | Administrator, operator and viewer roles now have server-enforced access rules and a shared guest/WAN login. Personal profile fields remain. |
-| Active User | Partial | Time adjustments, pause/resume/revoke and persisted customer names work. Lab.16 adds absolute session validity, combined data quotas and separate upload/download caps, with kernel enforcement and preview simulation. Automatic policy assignment from voucher/coin plans remains. |
-| Express Voucher | Partial | Reusable templates, batch creation, face-value labels, redemption deadlines, revocation, status filters and ticket printing now work. Data quotas and validity after first redemption remain. |
-| Coin Settings / Bonuses | Partial | Station rates, per-controller overrides and inactivity renewal work. Opening rates are retained across rapid pulse batches. Lab.15 adds versioned purchase bonus tiers and a separate bonus history. Bonus-driven validity changes remain. |
+| Active User | Partial | Time adjustments, pause/resume/revoke and persisted customer names work. Lab.16 adds absolute session validity, combined data quotas and separate upload/download caps, with kernel enforcement and preview simulation. Lab.17 adds transactional coin/voucher validity and data assignment. |
+| Express Voucher | Partial | Reusable templates, batch creation, face-value labels, redemption deadlines, revocation, status filters and ticket printing now work. Lab.17 adds issued data quotas and validity beginning at redemption. |
+| Coin Settings / Bonuses | Partial | Station rates, per-controller overrides and inactivity renewal work. Opening rates are retained across rapid pulse batches. Lab.15 adds versioned purchase bonus tiers and a separate bonus history. Lab.18 adds snapshotted bonus validity without resetting the purchase clock. |
 | Sub Vendo | Partial | Binding, configurable pins/LCD, health, lamps, friendly names and per-controller rates work. Per-vendo VLAN assignment remains separate from the existing SSID/VLAN network settings. |
 | Home and Splash source editors | Implemented in lab.13 | Line numbers, indentation, insertion tools, HTML/CSS edits and live preview; source syntax colors and drag-and-drop layout remain. |
 | Portal design library | Implemented in lab.13 | Three router-saved themes with 384 KiB total budget; validated save/load/delete; separate publish; JSON import/export. |
@@ -20,9 +20,9 @@ This is a feature-level reconciliation of the supplied recreation, not a claim o
 | VLAN / WAN / WiFi | Existing lab.12 | Native UCI forms with rollback; existing PVID changes, legacy switches, country/width and advanced Wi-Fi modes remain native. |
 | Night Lamp | Existing | Per-controller on/off scheduling including midnight and manual override. |
 | Income Reports | Partial | Date/slot filters, CSV and chart exist; cloud income-credit enforcement is excluded. |
-| Logs | Partial | Receipt, collection and operator-adjustment logs exist. Both voucher lists now consistently show unused, used, revoked and expired codes. Full account/action audit history remains. |
+| Logs | Partial | Receipt, collection and operator-adjustment logs exist. Both voucher lists now consistently show unused, used, revoked and expired codes. Lab.18 adds a bounded 500-entry administrative change history, filtering and CSV export; login/SSH monitoring remains. |
 | Other Settings / Domain Access | Remaining | Domain allow/block enforcement, sharing policies and explicit MAC transfer workflow require backend implementation. |
-| General / Timezone | Partial | Brand, router hostname, presets and NTP exist; full IANA mapping and connectivity-gated portal policy remain. |
+| General / Timezone | Partial | Lab.18 adds 446 named OpenWrt zones and configurable NTP servers with rollback. Historical TZif transitions and connectivity-gated portal policy remain. |
 | Backup / Restore | Partial | Settings export, installer restore and browser review/apply/cancel restoration now work. Full financial disaster recovery remains. Named-theme JSON export is separate. |
 | Remote Monitor / Net Speed Test | Remaining | Local diagnostics exist; authenticated remote reporting and measured throughput remain. |
 | Update System / Shutdown | Partial | Installer update/repair plus guarded dashboard service restart and router reboot now work. Dashboard software update and hardware shutdown remain. |
@@ -79,3 +79,13 @@ Voucher templates now carry validity after redemption and data per issued vouche
 UltraLight adds a compact edition, not another accounting implementation. It keeps the common ledger/authentication/driver backend and compact administration, with a fresh 73 KiB SQLite database. Measured package estimate plus reserve is 840 KiB with all mandatory dependencies preinstalled. Missing dependencies, limited available space, existing large portal designs and unsupported firewall facilities prevent installation. Small flash devices are not universally guaranteed compatible. Its preview is separate from the Full preview; vouchers, LPB designs and advanced management remain outside its compact UI.
 
 Still outstanding: fair-queue shaping, domain access rules, MAC/session transfer, expanded timezone selection, dashboard software updates, hardware shutdown and other unimplemented reference controls. Bonus tiers still grant time, not separate tier-based validity. No claim of complete commercial LPB/EasyWiFi parity. No router changes or ESP flashing were performed.
+
+## Lab.18 implementation and recheck
+
+The supplied reference's bonus-validity field now has real transactional behavior. Each reached tier offers validity from the purchase's first confirmed coin. Increasing the reached tier can extend that deadline, never shorten it; extra batches and duplicate receipts do not restart it. Native tests cover failed-write rollback, captured promotion revisions, late delivery after Done and restore round trips. Customer rate dialogs and bonus history expose the added terms. Rate-plan eligibility still controls whether an already-expired customer may start a purchase.
+
+Named timezones and NTP server configuration now work through native UCI. The catalog contains 446 names based on a pinned OpenWrt LuCI snapshot. Unknown/custom current rules can be preserved. Winter/summer offsets, invalid input rejection and service-failure rollback were checked in the isolated VM. The offline preview persists these choices and shows time in the chosen zone. No external NTP synchronization was attempted.
+
+The new administrator activity view works in all three editions. It records actor, command name, timestamp and outcome for authenticated changes, including denied permission checks and Accounts actions. It excludes submitted values and credentials. The latest 500 entries can be filtered/exported; financial tables are not pruned. Intent recording fails closed before an action, while an unrecorded completion remains visibly requested/interrupted. It does not monitor login failures, external root/SSH commands or provide tamper-proof evidence.
+
+Remaining substantive gaps include domain allow/block and walled-garden rules, MAC/session transfer, fair-queue shaping, per-vendo VLAN workflows, expanded portal asset/library tooling, authenticated remote monitoring, measured speed tests, dashboard software updates, hardware shutdown and full financial disaster recovery. No placeholder controls were added for those features. Router installation, network changes and ESP flashing remained paused.

@@ -1,26 +1,50 @@
 #!/bin/sh
 set -efu
 . /usr/lib/blazepiso/common
+zones() {
+ if [ -f "$BP_HOME/timezones" ];then cat "$BP_HOME/timezones";else printf '%s\n' 'UTC|UTC0' 'Asia/Manila|PST-8' 'Asia/Singapore|SGT-8' 'Asia/Tokyo|JST-9' 'Asia/Bangkok|ICT-7' 'Asia/Kolkata|IST-5:30';fi
+}
+[ "${1:-}" != zones ] || { zones;exit; }
 show() {
  uci -q get system.@system[0].hostname
  uci -q get system.@system[0].timezone || echo UTC0
  uci -q get system.ntp.enabled || echo 1
  date '+%Y-%m-%d %H:%M:%S %Z'
  cat "$BP_HOME/VERSION"
+ uci -q get system.@system[0].zonename || echo UTC
+ uci -q get system.ntp.server || echo
 }
 if [ "${1:-}" = get ];then show;exit;fi
-[ "${1:-}" = save ] && [ "$#" -eq 4 ] || exit 1
+[ "${1:-}" = save ] && { [ "$#" -eq 4 ] || [ "$#" -eq 5 ]; } || exit 1
 host=$2;tz=$3;ntp=$4
 valid "$host" '^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$' || { echo 'Use a router name with letters, numbers and internal hyphens (up to 63 characters).';exit 1; }
 case "$ntp" in 0|1);;*)exit 1;;esac
 exec 8>"$BP_DATA/system-settings.lock";flock -x 8
 oldtz=$(uci -q get system.@system[0].timezone || echo UTC0)
 zone=$(uci -q get system.@system[0].zonename || echo UTC)
-if [ "$tz" != "$oldtz" ];then
- case "$tz" in UTC0)zone=UTC;;PST-8)zone=Asia/Manila;;SGT-8)zone=Asia/Singapore;;JST-9)zone=Asia/Tokyo;;ICT-7)zone=Asia/Bangkok;;IST-5:30)zone=Asia/Kolkata;;*)echo 'Choose a supported time zone.';exit 1;;esac
+if [ "$tz" = current ];then tz=$oldtz
+else
+ selected=$(zones | awk -F'|' -v name="$tz" '$1==name{print $2;exit}')
+ if [ -n "$selected" ];then zone=$tz;tz=$selected
+ elif [ "$tz" != "$oldtz" ];then
+  case "$tz" in UTC0)zone=UTC;;PST-8)zone=Asia/Manila;;SGT-8)zone=Asia/Singapore;;JST-9)zone=Asia/Tokyo;;ICT-7)zone=Asia/Bangkok;;IST-5:30)zone=Asia/Kolkata;;*)echo 'Choose a supported time zone.';exit 1;;esac
+ fi
+fi
+oldservers=$(uci -q get system.ntp.server || true);servers=$oldservers
+if [ "${5:--}" != - ];then
+ [ "${#5}" -le 1024 ] && valid "$5" '^[A-Za-z0-9.,-]+$' || { echo 'Enter up to eight NTP hostnames or IPv4 addresses.';exit 1; }
+ case "$5" in ,*|*,|*,,*)exit 1;;esac
+ servers=$(printf '%s' "$5" | tr ',' ' ');count=0
+ for server in $servers;do
+  valid "$server" '^[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$' || exit 1
+  printf '%s\n' "$server" | awk -F. '{for(i=1;i<=NF;i++)if(length($i)<1||length($i)>63||$i~/^-|-$/)exit 1}' || exit 1
+  case "$server" in *[!0-9.]*);;*)printf '%s\n' "$server" | awk -F. 'NF!=4{exit 1}{for(i=1;i<=NF;i++)if($i>255)exit 1}' || exit 1;;esac
+  count=$((count+1))
+ done
+ [ "$count" -ge 1 ] && [ "$count" -le 8 ] || exit 1
 fi
 [ "$(uci -q get system.ntp)" = timeserver ] || { echo 'Native OpenWrt time service is unavailable.';exit 1; }
-if [ "$host" = "$(uci -q get system.@system[0].hostname)" ] && [ "$tz" = "$oldtz" ] && [ "$ntp" = "$(uci -q get system.ntp.enabled || echo 1)" ];then echo 'Settings already saved.';exit;fi
+if [ "$host" = "$(uci -q get system.@system[0].hostname)" ] && [ "$tz" = "$oldtz" ] && [ "$ntp" = "$(uci -q get system.ntp.enabled || echo 1)" ] && [ "$zone" = "$(uci -q get system.@system[0].zonename || echo UTC)" ] && [ "$servers" = "$oldservers" ];then echo 'Settings already saved.';exit;fi
 [ -z "$(uci changes system)" ] || { echo 'Save pending OpenWrt system changes before continuing.';exit 1; }
 stage=$(mktemp -d /tmp/blazepiso-system.XXXXXX)
 trap 'rm -rf "$stage"' EXIT
@@ -31,6 +55,10 @@ cfg set "system.@system[0].hostname=$host"
 cfg set "system.@system[0].timezone=$tz"
 cfg set "system.@system[0].zonename=$zone"
 cfg set "system.ntp.enabled=$ntp"
+if [ "${5:--}" != - ];then
+ cfg -q delete system.ntp.server || true
+ for server in $servers;do cfg add_list "system.ntp.server=$server";done
+fi
 cfg commit system
 cp /etc/config/system "$BP_DATA/system-before-last-change"
 cp "$stage/system" /etc/config/.blazepiso-system-new

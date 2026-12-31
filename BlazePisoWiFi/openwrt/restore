@@ -95,12 +95,14 @@ if grep -qx bonus-tiers "$d/members";then
  tar -xOf "$d/input.tar" bonus-tiers > "$d/bonus-tiers"
  [ "$(wc -l < "$d/bonus-tiers")" -le 10 ] || exit 1
  echo 'UPDATE bonus_config SET revision=revision+1 WHERE id=1;' >> "$d/sql"
- last_amount=0;last_seconds=0
- while IFS='|' read -r amount seconds;do
+ last_amount=0;last_seconds=0;last_validity=0
+ while IFS='|' read -r amount seconds validity;do
   [ -n "$amount" ] || continue
   uint "$amount" 10000000 && uint "$seconds" 2592000 && [ "$amount" -gt "$last_amount" ] && [ "$seconds" -ge "$last_seconds" ] || exit 1
   printf "INSERT INTO bonus_rule SELECT revision,%s,%s FROM bonus_config WHERE id=1;\n" "$amount" "$seconds" >> "$d/sql"
-  last_amount=$amount;last_seconds=$seconds
+  validity=${validity:-0};valid "$validity" '^(0|[1-9][0-9]{0,7})$' && [ "$validity" -le 31536000 ] && [ "$validity" -ge "$last_validity" ] || exit 1
+  printf "INSERT INTO bonus_validity SELECT revision,%s,%s FROM bonus_config WHERE id=1;\n" "$amount" "$validity" >> "$d/sql"
+  last_amount=$amount;last_seconds=$seconds;last_validity=$validity
  done < "$d/bonus-tiers"
 fi
 if grep -qx portal.json "$d/members";then

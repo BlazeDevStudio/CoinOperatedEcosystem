@@ -88,18 +88,21 @@ async function loadSystemSettings(){
  if(location.hash!=='#system')return;
  const form=el('system-settings');
  try{
-  const [name,zone,ntp,time,version]=(await command('system-get')).split('\n');
+  const [name,zone,ntp,time,version,zoneName,servers]=(await command('system-get')).split('\n');
+  const zoneRows=(await command('system-zones')).split('\n').filter(Boolean).map(r=>r.split('|'));
+  el('system-zone').replaceChildren(...zoneRows.map(r=>new Option(r[0],r[0])));
   el('system-name').value=name;
   const zones=el('system-zone');
-  if(![...zones.options].some(o=>o.value===zone))zones.add(new Option('Current: '+zone,zone));
-  zones.value=zone;el('system-ntp').checked=ntp!=='0';
+  const selected=zoneRows.find(r=>r[0]===zoneName&&r[1]===zone)?.[0]||'current';
+  if(selected==='current')zones.add(new Option('Keep current: '+(zoneName||zone),'current'));
+  zones.value=selected;el('system-servers').value=(servers||'').split(/\s+/).filter(Boolean).join('\n');el('system-ntp').checked=ntp!=='0';
   el('system-time').textContent=time;el('system-version').textContent=version;
   form.querySelector('button').disabled=false;
  }catch(e){el('system-status').textContent=e.message;}
 }
 el('system-settings').onsubmit=async event=>{
  event.preventDefault();const button=event.currentTarget.querySelector('button');button.disabled=true;
- try{el('system-status').textContent=await command(['system-save',el('system-name').value.trim(),el('system-zone').value,el('system-ntp').checked?1:0].join(' '));await loadSystemSettings();}
+ try{el('system-status').textContent=await command(['system-save',el('system-name').value.trim(),el('system-zone').value,el('system-ntp').checked?1:0,el('system-servers').value.trim().split(/\s+/).filter(Boolean).join(',')||'-'].join(' '));await loadSystemSettings();}
  catch(e){el('system-status').textContent=e.message;}finally{button.disabled=false;}
 };
 async function loadNetworkSettings(){

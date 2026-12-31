@@ -6,6 +6,7 @@ def build(out):
      files={m.name[8:]:t.extractfile(m).read().decode() for m in t if m.isfile() and m.name.startswith("payload/") and not m.name.endswith((".hash",".gif"))}
      gif="payload/customer/coin-insert.gif"
      animation=base64.b64encode(t.extractfile(gif).read()).decode() if gif in t.getnames() else None
+    zone_data=json.dumps([line.split('|') for line in files['timezones'].splitlines() if line])
     def script(s):return '<script>'+s+'</script>'
     def literal(s):return json.dumps(s,ensure_ascii=False).replace('<','\\u003c')
     def child(isDesigner):
@@ -26,7 +27,7 @@ def build(out):
      h=h.replace('<script src="/lpb.js"></script>',script(files['customer/lpb.js']))
      return h.replace('<script src="/customer.js"></script>',script(s))
     guest=child(False)
-    bootstrap='const factoryTheme='+files['default-theme.json']+';\n'+(d/'state.js').read_text(encoding='utf-8-sig')+'\nfunction demoTheme(){return station.theme;}'
+    bootstrap='const factoryZones='+zone_data+';\nconst factoryTheme='+files['default-theme.json']+';\n'+(d/'state.js').read_text(encoding='utf-8-sig')+'\nfunction demoTheme(){return station.theme;}'
     guest=guest.replace('<body>', '<body><aside style="text-align:center;padding:.6rem">Offline customer test · simulated coins</aside>'+script(bootstrap))
     (out/'BlazePisoWiFi-Portal-Preview.html').write_text(guest,encoding='utf-8')
     h=files['admin/index.html'];s=files['admin/admin.js']
@@ -54,7 +55,7 @@ def build(out):
     h=h.replace('<h2>Revoke access</h2>','<h2>Revoke access</h2><p>Select a device in the table to fill its address.</p>')
     h=h.replace('<form id="account-form">','<p class="review-hint">Try account changes with the demo login <b>admin</b> and password <b>review123</b>. Use invented passwords here. Demo accounts last for this tab until reload.</p><form id="account-form" autocomplete="off">').replace('autocomplete="current-password"','autocomplete="off"')
     h=h.replace('</main>', '''<dialog id="notes-dialog"><h2>Review notes</h2><label><b id="note-page"></b><textarea id="note-input" placeholder="What is missing or should change on this screen?"></textarea></label><div class="review-actions"><button id="export-notes">Export all notes (.txt)</button><button id="close-notes">Done</button></div><output id="notes-status" aria-live="polite"></output></dialog></main>''')
-    scripts='const factoryTheme='+files['default-theme.json']+';\nconst guestHtml='+literal(child(False))+';\nconst designerHtml='+literal(child(True))+';\n'+(d/'state.js').read_text(encoding='utf-8-sig')+'\nfunction demoTheme(){return station.theme;}\n'+s+'\n'+files['admin/slots.js']+'\n'+files['admin/remote.js']+'\n'+accounts+'\n'+files['admin/management.js'].replace('Blaze-settings.tgz','Blaze-preview-settings.json')+'\n'+(d/'network.js').read_text(encoding='utf-8')+'\n'+files['admin/network.js']+'\n'+files['admin/operations.js']+'\n'+files['admin/benefits.js']+'\n'+files['admin/session-policies.js']+'\n'+files['admin/plan-terms.js']+'\n'+files['admin/studio.js']+'\n'+designer+'\n'+(d/'review.js').read_text(encoding='utf-8-sig')
+    scripts='const factoryZones='+zone_data+';\nconst factoryTheme='+files['default-theme.json']+';\nconst guestHtml='+literal(child(False))+';\nconst designerHtml='+literal(child(True))+';\n'+(d/'state.js').read_text(encoding='utf-8-sig')+'\nfunction demoTheme(){return station.theme;}\n'+s+'\n'+files['admin/slots.js']+'\n'+files['admin/remote.js']+'\n'+accounts+'\n'+files['admin/management.js'].replace('Blaze-settings.tgz','Blaze-preview-settings.json')+'\n'+(d/'network.js').read_text(encoding='utf-8')+'\n'+files['admin/network.js']+'\n'+files['admin/operations.js']+'\n'+files['admin/benefits.js']+'\n'+files['admin/session-policies.js']+'\n'+files['admin/plan-terms.js']+'\n'+files['admin/audit.js']+'\n'+files['admin/studio.js']+'\n'+designer+'\n'+(d/'review.js').read_text(encoding='utf-8-sig')
     scripts+="""\ndocument.getElementById('demo-data-send').onclick=()=>{const result=document.getElementById('demo-data-result');try{const r=simulateTraffic(demoMac,+document.getElementById('demo-data-up').value*1048576,+document.getElementById('demo-data-down').value*1048576,1);result.textContent=(r.passed/1048576).toFixed(3)+' MiB admitted; '+(r.blocked/1048576).toFixed(3)+' MiB blocked by limits.';document.getElementById('guest-demo').contentWindow.refresh();}catch(e){result.textContent=e.message;}};"""
     h=h[:h.index('<script src="/admin.js">')]+script(scripts)+'</body></html>'
     (out/'BlazePisoWiFi-Interactive-Admin.html').write_text(h,encoding='utf-8')
@@ -75,6 +76,6 @@ def build_ultra(out):
     state=state.replace("['Full','Demo station'", "['UltraLight','Demo station'").replace("'18 MiB free'", "'Compact profile; see measured storage requirements'")
     state=state.replace("slots:{slot1:'esp',slot2:'usb'}","slots:{slot1:'esp'}")
     scripts='const factoryTheme='+files['default-theme.json']+';\n'+state+'\n'+s+'\n'+accounts
-    for f in ['remote.js','session-policies.js','plan-terms.js']:scripts+='\n'+files['admin/'+f]
+    for f in ['remote.js','session-policies.js','plan-terms.js','audit.js']:scripts+='\n'+files['admin/'+f]
     h=h[:h.index('<script src="/admin.js">')]+'<script>'+scripts+'</script></body></html>'
     (out/'BlazePisoWiFi-UltraLight-Preview.html').write_text(h,encoding='utf-8')
