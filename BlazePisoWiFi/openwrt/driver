@@ -3,21 +3,31 @@ set -efu
 . /usr/lib/blazepiso/common
 spec=$1; id=${spec##*/}; slot_id "$id" || exit 1
 # Root-owned file: one line of fixed fields, never sourced as shell code.
-read -r mode device rate edge inhibit polarity debounce group < "$spec"
+read -r mode device rate edge inhibit polarity debounce group extra1 extra2 < "$spec"
 [ "$(db "SELECT mode FROM slot WHERE id='$id'")" = "$mode" ] || exit 1
 case "$mode" in
  serial|usb)
+  [ "$rate" != modem ] || sh "$BP_HOME/serial-pulses" "$id" --recover
+  . "$BP_HOME/serial-device"
+  if [ -s "$BP_DATA/drivers/.$id.identity" ];then device=$(serial_resolve "$device" "$(cat "$BP_DATA/drivers/.$id.identity")") || { echo 'Configured serial hardware disconnected or replaced';exit 1; };fi
+  serial_available "$device" || exit 1
+  exec 9>"/tmp/blazepiso-port-${device##*/}.lock";flock -n -x 9 || exit 1
+  if [ "$rate" = modem ];then
+   # mode device modem input edge enable active auxiliary debounce group
+   exec sh "$BP_HOME/serial-pulses" "$id" "$device" "$edge" "$inhibit" "$polarity" "$debounce" "$group" "$extra1" "$extra2"
+  fi
   case "$device" in /dev/ttyUSB[0-9]*|/dev/ttyACM[0-9]*|/dev/ttyS[0-9]*|/dev/ttyAMA[0-9]*) ;; *) exit 1;; esac
   valid "$device" '^/dev/tty(USB|ACM|S|AMA)[0-9]+$' || exit 1
   name=${device##*/}; grep -wq "$name" /sys/class/tty/console/active && exit 1
-  grep -Eq "(console=$name[, ]|^$name::)" /proc/cmdline /etc/inittab && exit 1
+  grep -Eq "(console=$name([, ]|$)|^$name::)" /proc/cmdline /etc/inittab && exit 1
   case "$rate" in 9600|19200|38400|57600|115200);; *) exit 1;;esac
   [ -c "$device" ] || exit 1
-  stty -F "$device" "$rate" raw -echo || exit 1
+  stty -F "$device" "$rate" raw -echo -ixon -ixoff -crtscts clocal || exit 1
   exec 3<>"$device"
   while IFS=' ' read -r op nonce target count <&3;do
    case "$op" in
    POLL) heartbeat "$id" || exit 1; win=$(db "SELECT target FROM slot WHERE id='$id' AND until_at>unixepoch()+3");printf 'WINDOW %s\n' "${win:--}" >&3;;
+   ACTIVITY) state=$(note_activity "$id" "$nonce" "$target" "$count" "$mode") || { printf 'PENDING\n' >&3;continue; };printf 'ACTIVITY %s\n' "$state" >&3;;
    COIN) seq=$(commit_event "$id" "$nonce" "$target" "$count" "$mode") || { printf 'PENDING\n' >&3;continue; };printf 'ACK %s %s %s %s\n' "$nonce" "$target" "$count" "$seq" >&3;;
    esac
   done;;

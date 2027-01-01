@@ -67,11 +67,12 @@ new_window() (
  $result; COMMIT;"
 )
 note_activity() {
+ activity_mode=${5:-esp};case "$activity_mode" in esp|usb|serial);;*)return 1;;esac
  slot_id "$1" && hex16 "$2" && hex32 "$3" && uint "$4" 255 || return 1
  db "BEGIN IMMEDIATE;
  INSERT INTO coin_activity(target,nonce,pulses)
  SELECT '$3','$2',$4 FROM slot s JOIN collection c ON c.slot=s.id
- WHERE s.id='$1' AND s.mode='esp' AND s.target='$3' AND c.closed=0 AND s.until_at>=unixepoch()-8
+ WHERE s.id='$1' AND s.mode='$activity_mode' AND s.target='$3' AND c.closed=0 AND s.until_at>=unixepoch()-8
  ON CONFLICT(target) DO UPDATE SET pulses=excluded.pulses WHERE coin_activity.nonce=excluded.nonce AND coin_activity.pulses<excluded.pulses;
  UPDATE slot SET until_at=unixepoch()+(SELECT idle_seconds FROM coin_policy WHERE id=1)
  WHERE id='$1' AND target='$3' AND changes()=1;
@@ -113,7 +114,7 @@ heartbeat() {
  mkdir -p "$dir" && date +%s > "$dir/$1.$$" && mv "$dir/$1.$$" "$dir/$1"
 }
 online() {
- [ ! -f "$BP_DATA/remote/$1" ] || ! grep -q '^E0 ' "$BP_DATA/remote/$1" || return 1
+ [ "$(db "SELECT mode FROM slot WHERE id='$1'")" != esp ] || [ ! -f "$BP_DATA/remote/$1" ] || ! grep -q '^E0 ' "$BP_DATA/remote/$1" || return 1
  [ "$1" = slot1 ] || [ "$(cat "$BP_HOME/edition")" = Full ] || return 1
  slot_id "$1" && [ -f "/tmp/blazepiso-health/$1" ] || return 1
  last=$(cat "/tmp/blazepiso-health/$1") || return 1

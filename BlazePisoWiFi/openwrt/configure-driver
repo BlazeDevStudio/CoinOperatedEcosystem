@@ -7,13 +7,20 @@ exec 8>"$BP_DATA/slot-config.lock";flock -x 8
 mode=$1
 case "$mode" in
  usb|serial)
- [ "$#" = 3 ] || exit 1
+ [ "$#" = 3 ] || [ "$#" = 10 ] || exit 1
  dev=$2; name=${dev##*/}
+ . "$BP_HOME/serial-device"
+ serial_available "$dev" || { echo 'Serial port is unavailable or reserved for the console';exit 1; }
  if [ "$mode" = usb ];then valid "$dev" '^/dev/tty(USB|ACM)[0-9]+$';else valid "$dev" '^/dev/tty(S|AMA)[0-9]+$'; fi
- [ -c "$dev" ] && [ -e "/sys/class/tty/$name/device" ] || { echo 'Serial device unavailable';exit 1; }
- if grep -wq "$name" /sys/class/tty/console/active || grep -Eq "(console=$name[, ]|^$name::)" /proc/cmdline /etc/inittab || grep -E "^(${name#ttyS}): uart:unknown" /proc/tty/driver/serial 2>/dev/null | grep -q .;then echo 'Reserved or unavailable UART';exit 1;fi
  command -v stty >/dev/null || { echo 'stty unavailable';exit 1; }
- case "$3" in 9600|19200|38400|57600|115200);; *) exit 1;;esac;;
+ if [ "$3" = modem ];then
+  [ "$#" = 10 ] && [ -x "$BP_HOME/serial-lines" ] || { echo 'Install the native serial helper for this CPU first.';exit 1; }
+  case "$4:$5:$6:$7:$8" in dsr:*|cts:*|dcd:*|ri:*);;*)exit 1;;esac
+  case "$5" in rising|falling);;*)exit 1;;esac
+  case "$6" in rts|dtr);;*)exit 1;;esac
+  case "$7:$8" in 0:keep|1:keep|0:0|0:1|1:0|1:1);;*)exit 1;;esac
+  uint "$9" 500 && [ "$9" -ge 5 ] && uint "${10}" 2000 && [ "${10}" -ge 50 ] && [ "${10}" -gt "$9" ] || exit 1
+ else [ "$#" = 3 ] || exit 1;case "$3" in 9600|19200|38400|57600|115200);;*)exit 1;;esac;fi;;
  gpio)
  [ "$#" = 8 ] && valid "$2" '^gpiochip[0-9]+$' && valid "$3" '^[0-9]{1,3}$' && valid "$5" '^[0-9]{1,3}$' && [ "$3" != "$5" ] || exit 1
  case "$4:$6" in rising:0|rising:1|falling:0|falling:1);;*) exit 1;;esac
@@ -23,25 +30,33 @@ case "$mode" in
  esp) [ "$#" = 1 ] || exit 1;;
  *) exit 1;;
 esac
-active=$(db "SELECT id FROM slot WHERE id='$id' AND until_at>unixepoch()") || exit 1
+for pending in "$BP_DATA/serial/$id"/*.ready "$BP_DATA/serial/$id"/*.pending;do [ ! -f "$pending" ] || { echo 'Settle recorded serial coin batches first.';exit 1; };done
+[ "$(db "SELECT count(*) FROM collection WHERE slot='$id' AND closed>unixepoch()-8")" = 0 ] || { echo 'Wait eight seconds for the closing purchase to drain.';exit 1; }
+active=$(db "SELECT id FROM slot WHERE id='$id' AND until_at>=unixepoch()-8") || exit 1
 if [ -f "$BP_DATA/drivers/.$id.pending" ] || [ -n "$active" ];then echo 'Settle the active coin window before changing driver';exit 1;fi
 if [ "$mode" = esp ] && [ ! -s "$BP_DATA/keys/$id" ];then
  openssl rand -hex 32 > "$BP_DATA/keys/.$id.new" && mv "$BP_DATA/keys/.$id.new" "$BP_DATA/keys/$id"
 fi
 spec="$BP_DATA/drivers/$id"
+identity_current=1
+if [ "$mode" = usb ] || [ "$mode" = serial ];then
+ [ "$(cat "$BP_DATA/drivers/.$id.identity" 2>/dev/null || true)" = "$(serial_identity "$2")" ] || identity_current=0
+fi
 current=$(db "SELECT mode FROM slot WHERE id='$id'")
-if [ "$current" = "$mode" ];then
+if [ "$identity_current" = 1 ] && [ "$current" = "$mode" ] && { [ "$mode" != usb ] && [ "$mode" != serial ] || [ -s "$BP_DATA/drivers/.$id.identity" ]; };then
  if { [ "$mode" = esp ] && [ ! -e "$spec" ]; } || { [ "$mode" != esp ] && [ -f "$spec" ] && [ "$(cat "$spec")" = "$*" ]; };then
   echo "Configured $id ($mode); mapping already current"
   exit 0
  fi
 fi
 for other in "$BP_DATA"/drivers/*;do
+ case "${other##*/}" in .*)continue;;esac
  [ -f "$other" ] && [ "$other" != "$spec" ] && [ "$mode" != esp ] || continue
  read -r kind dev line edge inhibit rest < "$other" || exit 1
  [ "$dev" = "$2" ] || continue
  if [ "$mode" != gpio ] || [ "$3" = "$line" ] || [ "$3" = "$inhibit" ] || [ "$5" = "$line" ] || [ "$5" = "$inhibit" ];then echo 'Device or line belongs to another slot';exit 1;fi
 done
+if [ "$mode" = usb ] || [ "$mode" = serial ];then serial_identity "$2" > "$BP_DATA/drivers/.$id.identity";else rm -f "$BP_DATA/drivers/.$id.identity";fi
 if [ "$mode" != esp ];then printf '%s\n' "$*" > "$BP_DATA/drivers/.$id.new";fi
 db "INSERT INTO slot(id,mode) VALUES('$id','$mode') ON CONFLICT(id) DO UPDATE SET mode=excluded.mode"
 if [ "$mode" = esp ];then rm -f "$spec";else mv "$BP_DATA/drivers/.$id.new" "$spec";fi

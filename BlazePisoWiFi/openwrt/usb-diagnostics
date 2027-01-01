@@ -15,4 +15,4 @@ echo 'Available serial nodes'
 ls /dev/ttyUSB* /dev/ttyACM* 2>/dev/null || echo 'No USB serial node detected.'
 echo 'Recent USB kernel messages (may include older failures)'
 dmesg | grep -iE 'usb|pl2303|ch34|cp210|ftdi' | tail -n 25 || :
-echo 'USB serial currently supports the Blaze POLL/COIN/ACK data protocol. Direct RS232 DSR pulse/RTS enable wiring needs a separate modem-line driver and verified electrical mapping; it is not interchangeable with TTL or serial data.'
+echo 'Serial options: smart-controller POLL/COIN/ACK messages, or native modem-line pulses with a verified DSR/CTS/DCD/RI input and RTS/DTR enable. TTL and RS232 electrical levels are different. Device enumeration does not prove modem-pin support.'

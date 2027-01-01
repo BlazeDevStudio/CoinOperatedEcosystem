@@ -1,0 +1,19 @@
+#!/bin/sh
+set -eu
+. /usr/lib/blazepiso/common
+id=$1;shift;slot_id "$id" || exit 1
+spool="$BP_DATA/serial/$id";mkdir -p "$spool"
+exec 7>"$spool/run.lock";flock -n -x 7 || exit 1
+# Replay durable evidence before touching hardware, including after USB loss.
+for file in "$spool"/*.pending "$spool"/*.ready;do
+ [ -f "$file" ] || continue
+ read -r target nonce count extra < "$file"
+ hex32 "$target" && hex16 "$nonce" && uint "$count" 255 && [ -z "$extra" ] || { echo 'Invalid pending pulse record';exit 1; }
+ case "${file##*/}" in "$nonce.pending"|"$nonce.ready");;*)exit 1;;esac
+ [ "$(sh "$BP_HOME/serial-account" "$id" coin "$target" "$nonce" "$count")" = OK ] || exit 1
+ rm "$file";sync
+done
+[ "${1:-}" != --recover ] || exit 0
+[ ! -f "$spool/fault" ] || { cat "$spool/fault";exit 1; }
+[ -x "$BP_HOME/serial-lines" ] || { echo 'Native modem-line helper is unavailable for this CPU.';exit 1; }
+exec "$BP_HOME/serial-lines" "$id" "$@" "$spool"

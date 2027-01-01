@@ -1,6 +1,8 @@
-# Blaze PisoWiFi 0.7.0-lab.21
+# Blaze PisoWiFi 0.7.0-lab.22
 
+## Lab.22 serial coin controllers
 
+USB and onboard serial now support either a smart controller using the Blaze packet protocol, or direct coin pulses on supported modem-status inputs. Coin slots includes input/output mapping, debounce, pulse grouping, capture status and fault recovery. The offline preview models continuous bursts and disconnects. See [serial setup, evidence and limitations](docs/Lab22-Serial.md). Router installation and ESP flashing remain paused.
 
 ## Lab.21 separate vendo DHCP and hybrid LAN/WAN
 
@@ -12,7 +14,7 @@ See [setup, recovery, tests and limitations](docs/Lab21-Networks.md). Lite/Full 
 
 Use **Sub-vendos → Per-vendo customer VLAN** after creating a guest VLAN trunk under **VLANs & external APs**. Review, apply and confirm; changes automatically revert after 120 seconds unless confirmed. Zero means any guest link. The server resolves customer ingress using native bridge FDB information and rejects a bound slot on other or unknown links. Active purchases block reassignment and bound VLANs cannot be deleted. Existing balances and late receipts remain intact. Lite/Full installation adds `ip-bridge` if missing. Lab.21 adds optional separate subnets and reviewed conversion of unfiltered bridges; see the newer instructions above.
 
-A standalone WAN Ethernet device can carry tagged guests while keeping its untagged upstream. Native DHCP on that cable is supplied by its existing network, not a new Blaze WAN DHCP server. No physical VLAN test or deployment was performed. **Coin slots → USB recognition** reads device enumeration and kernel messages without opening serial ports. The tested RS232 adapter did not enumerate; raw DSR/RTS coin operation is not yet supported. See [lab.20 evidence and limits](docs/Lab20-Test-Results.md).
+A standalone WAN Ethernet device can carry tagged guests while keeping its untagged upstream. Native DHCP on that cable is supplied by its existing network, not a new Blaze WAN DHCP server. No physical VLAN test or deployment was performed. **Coin slots → USB recognition** reads device enumeration and kernel messages without opening serial ports. The tested RS232 adapter did not enumerate; raw DSR/RTS coin operation was not supported in lab.20; lab.22 adds the software driver, with physical validation still pending. See [lab.20 evidence and limits](docs/Lab20-Test-Results.md).
 
 ## Lab.19 domain rules, session transfer and hardware-aware networking
 

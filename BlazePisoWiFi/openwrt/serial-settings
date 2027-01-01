@@ -1,0 +1,21 @@
+#!/bin/sh
+set -eu
+. /usr/lib/blazepiso/common
+op=${1:-};id=${2:-};slot_id "$id" || exit 1
+spool="$BP_DATA/serial/$id"
+case "$op" in
+ get)
+  printf 'mapping=';cat "$BP_DATA/drivers/$id" 2>/dev/null || echo unconfigured
+  printf 'capture=';if [ -f "$spool/fault" ];then cat "$spool/fault";else online "$id" && echo online || echo offline;fi
+  count=0;for file in "$spool"/*.ready "$spool"/*.pending;do [ ! -f "$file" ] || count=$((count+1));done
+  echo "pending_batches=$count"
+  [ ! -x "$BP_HOME/serial-lines" ] || "$BP_HOME/serial-lines" --version;;
+ reset)
+  exec 8>"$BP_DATA/slot-config.lock";flock -x 8
+  [ "$(db "SELECT count(*) FROM slot WHERE id='$id' AND target IS NOT NULL AND until_at>=unixepoch()-8")" = 0 ] || { echo 'Finish or wait for the active purchase to close first.';exit 1; }
+  for file in "$spool"/*.pending "$spool"/*.ready;do [ ! -f "$file" ] || { echo 'Recorded coin batches remain. Restart the service to settle them before clearing the fault.';exit 1; };done
+  rm -f "$spool/fault"
+  /etc/init.d/blazepiso start 8>&-
+  echo 'Capture fault acknowledged. Pending receipts were not erased.';;
+ *)exit 1;;
+esac

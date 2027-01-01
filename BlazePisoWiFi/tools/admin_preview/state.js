@@ -53,7 +53,7 @@ function changeAccount(body){
 }
 async function mockAdmin(body){
  const first=body.split('\n')[0],op=first.split(' ')[0],action=op==='accounts'?first.replace(' ','-'):op;
- const changes=new Set('domain-save domain-delete transfer-apply accounts-add accounts-edit accounts-remove accounts-role themes-save themes-delete net-apply net-confirm net-rollback coin-terms-save coin-terms-reset session-policy-save session-policy-reset system-action restore-apply bonus-save bonus-delete voucher-plan-save voucher-plan-delete voucher-plan-issue slot-rate-save slot-rate-reset customer-label-save controller-label-save voucher-policy-save appearance-save coin-policy-save session-manage voucher-batch lamp-save system-save publish rate revoke voucher remote-lamp remote-approve remote-save map-slot bandwidth'.split(' '));
+ const changes=new Set('domain-save domain-delete transfer-apply accounts-add accounts-edit accounts-remove accounts-role themes-save themes-delete net-apply net-confirm net-rollback coin-terms-save coin-terms-reset session-policy-save session-policy-reset system-action restore-apply bonus-save bonus-delete voucher-plan-save voucher-plan-delete voucher-plan-issue slot-rate-save slot-rate-reset customer-label-save controller-label-save voucher-policy-save appearance-save coin-policy-save session-manage voucher-batch lamp-save system-save publish rate revoke voucher remote-lamp remote-approve remote-save map-slot serial-reset bandwidth'.split(' '));
  let entry;if(changes.has(action)){station.adminAudit??=[];entry=[station.auditSequence=(station.auditSequence||0)+1,new Date().toLocaleString(),actor,action,'requested'];station.adminAudit.unshift(entry);station.adminAudit=station.adminAudit.slice(0,500);remember();}
  try{const result=await mockAdminImpl(body);if(entry)entry[4]='completed';return result;}catch(e){if(entry)entry[4]='denied';throw e;}finally{if(entry)remember();}
 }
@@ -191,9 +191,22 @@ async function mockAdminImpl(body){
  case 'remote-get':return station.remote?.[a]||'E0 B3 12 13 1 1 40 400 4 5 39 16 2 14 16 1 -1 0';
  case 'remote-save':station.remote??={};station.remote[a]='E'+body.split(' ')[2]+' B3 '+body.split(' ').slice(3).join(' ');return 'Saved';
  case 'slot-details':return Object.entries(station.slots).map(([id,mode])=>{const sales=station.sales.filter(s=>s.slot===id);return [id,mode,'online',sales.length,sales.reduce((n,s)=>n+s.cents,0)].join('|');}).join('\n');
- case 'slot-devices':return 'esp wireless\nserial /dev/ttyS2\nusb /dev/ttyUSB0\ngpio /dev/gpiochip0';
- case 'map-slot':
- case 'pair':if(op==='pair')return '0'.repeat(64);demand(/^[A-Za-z0-9_-]{1,32}$/.test(a)&&!Object.hasOwn(Object.prototype,a),'Enter a valid slot name.');demand(['esp','serial','usb','gpio'].includes(b),'Select a connection.');station.slots[a]=b;break;
+ case 'slot-devices':return 'esp wireless\nnative modem\nserial /dev/ttyS2\nusb /dev/ttyUSB0\ngpio /dev/gpiochip0';
+ case 'serial-settings':return 'mapping='+(station.serialMappings?.[a]||station.slots[a]||'unconfigured')+'\ncapture='+(station.serialFaults?.[a]?'fault — reconcile physical coins':'simulated online')+'\npending_batches=0';
+ case 'serial-reset':demand(!coinWindow||coinWindow.done||coinWindow.slot!==a,'Close the active purchase first.');if(station.serialFaults)delete station.serialFaults[a];break;
+ case 'map-slot':{
+  demand(/^[A-Za-z0-9_-]{1,32}$/.test(a)&&!Object.hasOwn(Object.prototype,a),'Enter a valid slot name.');demand(['esp','serial','usb','gpio'].includes(b),'Select a connection.');
+  demand(!coinWindow||coinWindow.done||coinWindow.slot!==a,'Finish the active purchase first.');
+  const f=body.split(' ').slice(2);
+  if(['usb','serial'].includes(b)){
+   demand((b==='usb'?/^\/dev\/tty(USB|ACM)[0-9]+$/:/^\/dev\/tty(S|AMA)[0-9]+$/).test(f[1])&&f[1]!=='/dev/ttyS0','Select an available non-console port.');
+   if(f[2]==='modem')demand(f.length===10&&['dsr','cts','dcd','ri'].includes(f[3])&&['rising','falling'].includes(f[4])&&['rts','dtr'].includes(f[5])&&['0','1'].includes(f[6])&&['keep','0','1'].includes(f[7])&&+f[8]>=5&&+f[8]<=500&&+f[9]>=50&&+f[9]<=2000&&+f[9]>+f[8],'Invalid pulse/control pin settings.');
+   else demand(f.length===3&&['9600','19200','38400','57600','115200'].includes(f[2]),'Select a supported baud rate.');
+   for(const [key,mapping] of Object.entries(station.serialMappings||{}))demand(key===a||mapping.split(' ')[1]!==f[1],'Serial port already assigned to another slot.');
+  }
+  station.serialMappings??={};station.serialMappings[a]=f.join(' ');station.slots[a]=b;break;
+ }
+ case 'pair':return '0'.repeat(64);
  case 'revoke':{const s=station.sessions.find(s=>s.mac===a.toLowerCase());demand(s,'Select a sample device from the table.');s.end=s.held=0;break;}
  case 'bandwidth':station.band=[num(a,0,1000000),num(b,0,1000000)];break;
  case 'history':return [...station.sales].reverse().map(s=>[new Date(s.stamp).toLocaleString(),s.slot,s.pulses,s.cents,s.seconds].join('|')).join('\n');
@@ -271,3 +284,14 @@ function simulateDomainAccess(host,owner=demoMac,port=443){
 }
 
 function demoVisibleSlots(){return Object.keys(station.slots).filter(id=>!station.network?.vendoBindings?.[id]||station.network.vendoBindings[id]==='0'||station.network.vendoBindings[id]===String(station.demoVlan||0));}
+
+// Offline pulse demonstration uses the saved debounce/edge settings and the same
+// simulated purchase accounting as the customer portal. It never talks to hardware.
+function simulateSerialEdges(slot,events){
+ const f=station.serialMappings?.[slot]?.split(' ');if(!f||f[2]!=='modem')throw Error('Save a modem-pin mapping first.');
+ if(station.serialFaults?.[slot])throw Error('Controller disconnected/faulted.');
+ if(!coinWindow||coinWindow.done||coinWindow.slot!==slot)throw Error('Open one Insert Coin purchase for this controller first.');
+ let previous=f[4]==='rising'?0:1,last=-Infinity,count=0;
+ for(const [ms,level] of events){if(level!==previous&&level===(f[4]==='rising'?1:0)&&ms-last>=+f[8]){count++;last=ms;}previous=level;}
+ if(count)guestCommand('pulse '+count);return count;
+}

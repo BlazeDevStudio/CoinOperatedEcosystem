@@ -33,16 +33,23 @@
  command('overview').then(info=>el('bind-server').value=info.split('\n')[2]).catch(()=>{});
  const mode=el('mode'),device=el('map-device'),save=el('map-save'),status=el('map-status');
  const labels={esp:'Wireless ESP8266',serial:'Onboard UART',usb:'USB serial',gpio:'Onboard GPIO'};
+ const serial=document.createElement('div');serial.id='map-serial';serial.hidden=true;
+ serial.innerHTML='<label>Serial control method<select id="map-protocol"><option value="packet">Smart controller messages (TTL or RS232)</option><option value="modem">Direct pulses on modem control pins</option></select></label><div id="map-modem" hidden class="form-grid"><label>Pulse input<select id="serial-input"><option value="dsr">DSR</option><option value="cts">CTS</option><option value="dcd">DCD</option><option value="ri">RI</option></select></label><label>Count edge<select id="serial-edge"><option value="falling">Asserted to deasserted</option><option value="rising">Deasserted to asserted</option></select></label><label>Acceptor enable output<select id="serial-enable"><option value="rts">RTS</option><option value="dtr">DTR</option></select></label><label>Enable when output is<select id="serial-level"><option value="1">Asserted</option><option value="0">Deasserted (requires hardware fail-safe)</option></select></label><label>Other output pin<select id="serial-aux"><option value="keep">Leave unchanged</option><option value="0">Deassert</option><option value="1">Assert</option></select></label><label>Debounce milliseconds<input id="serial-debounce" type="number" min="5" max="500" value="40"></label><label>Batch idle milliseconds<input id="serial-group" type="number" min="50" max="2000" value="400"></label></div><p id="serial-help"></p><p>RS232 and TTL use different electrical levels. DTR and RTS are outputs, not pulse inputs. Use verified isolation/level conversion and a hardware inhibit that stays safe when USB or power is lost. No port is opened by Detect connections.</p><button type="button" id="serial-load">Load saved mapping / status</button><button type="button" id="serial-reset">Acknowledge fault after reconciling coins</button><pre id="serial-status"></pre>';
+ el('map-local').prepend(serial);
+ function protocolView(){const direct=el('map-protocol').value==='modem';el('map-modem').hidden=!direct;el('map-baud').hidden=direct||!['usb','serial'].includes(mode.value);el('serial-help').textContent=direct?'Counts pulses continuously during one Insert Coin purchase. Each recorded batch is credited once. Outputs inhibit on timeout, fault or Done; rapid pulses do not require more clicks. Driver support and wiring must be verified on hardware.':'Requires a smart controller that sends Blaze POLL, ACTIVITY and COIN messages and retains events until ACK. A bare coin pulse wire on UART RX is not a serial-message controller.';}
+ el('map-protocol').onchange=protocolView;
+ el('serial-load').onclick=async()=>{try{const text=await command('serial-settings '+el('slot').value.trim());el('serial-status').textContent=text;const fields=text.split('\n')[0].replace(/^mapping=/,'').split(' ');if(['usb','serial'].includes(fields[0])){mode.value=fields[0];choose();device.value=fields[1];el('map-protocol').value=fields[2]==='modem'?'modem':'packet';if(fields[2]==='modem')['input','edge','enable','level','aux','debounce','group'].forEach((k,i)=>el('serial-'+k).value=fields[i+3]);else el('map-speed').value=fields[2];protocolView();}}catch(e){el('serial-status').textContent=e.message;}};
+ el('serial-reset').onclick=async()=>{try{if(!el('map-confirm').checked)throw Error('Confirm wiring and reconcile physical coin totals first.');el('serial-status').textContent=await command('serial-reset '+el('slot').value.trim());}catch(e){el('serial-status').textContent=e.message;}};
  let devices=[];
  function choose(){
   const key=mode.value;device.replaceChildren(...devices.filter(d=>d[0]===key).map(d=>new Option(d[1],d[1])));
   el('map-local').hidden=key==='esp'||!key;el('map-baud').hidden=!['serial','usb'].includes(key);
-  el('map-gpio').hidden=key!=='gpio';el('map-confirm').checked=false;save.disabled=!key;
+  el('map-gpio').hidden=key!=='gpio';serial.hidden=!['serial','usb'].includes(key);protocolView();el('map-confirm').checked=false;save.disabled=!key;
  }
  async function detect(){
   save.disabled=true;mode.disabled=true;devices=[];mode.replaceChildren();choose();
   try{
-   const lines=await command('slot-devices');
+   const lines=await command('slot-devices');el('map-protocol').querySelector('[value=modem]').disabled=!lines.split('\n').includes('native modem');
    devices=lines.split('\n').map(s=>s.trim().split(/\s+/)).filter(d=>Object.hasOwn(labels,d[0])&&d.length===2);
    for(const key of Object.keys(labels))if(devices.some(d=>d[0]===key))mode.add(new Option(labels[key],key));
    status.textContent='Showing connections supported by the detected devices and installed drivers.';choose();mode.disabled=!devices.length;
@@ -56,7 +63,7 @@
    if(!el('map-confirm').checked){status.textContent='Confirm the wiring and port assignment first.';return;}
    args.push(key==='gpio'?device.value.replace('/dev/',''):device.value);
    if(key==='gpio')for(const name of ['input','edge','inhibit','level','debounce','group'])args.push(el('map-'+name).value);
-   else args.push(el('map-speed').value);
+   else if(el('map-protocol').value==='modem'){args.push('modem');for(const name of ['input','edge','enable','level','aux','debounce','group'])args.push(el('serial-'+name).value);}else args.push(el('map-speed').value);
   }
   save.disabled=true;
   try{const result=await command(args.join(' '));status.textContent=key==='esp'?'Controller registered. Use the binding panel below to connect it.':result;if(key==='esp'){el('bind-id').value=id;el('bind-key').value=result;el('binding-panel').hidden=false;}await refresh();await loadControllers();}

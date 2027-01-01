@@ -74,6 +74,14 @@ fi
 [ "$(sqlite3 :memory: 'SELECT unixepoch()>0')" = 1 ] || { echo 'SQLite 3.38 or newer required'; exit 1; }
 [ ! -e "$staged" ] || { echo 'Prior staging directory exists, inspect it before retrying'; exit 1; }
 mkdir "$staged"; cp -a payload/. "$staged/"
+cpu=$(uname -m)
+case "$cpu" in
+ x86_64|aarch64)native=$cpu;;i?86)native=i386;;armv[5-8]*|arm)native=arm;;
+ mips|mipsel)endian=$(hexdump -s 5 -n 1 -e '1/1 "%u"' /bin/busybox);native=mips;[ "$endian" != 1 ] || native=mipsel;;
+ *)native=unsupported;;
+esac
+if [ -f "native/$native/serial-lines" ];then cp "native/$native/serial-lines" "$staged/serial-lines";chmod 755 "$staged/serial-lines";"$staged/serial-lines" --version || exit 1
+else echo 'Direct serial modem-pin capture unavailable on this CPU; smart serial messages and ESP remain available.';fi
 chmod 755 "$staged/gate" "$staged/driver" "$staged"/*/cgi-bin/*
 chmod -R a+rX "$staged/customer" "$staged/admin" "$staged/controller"
 mkdir -p "$staged/secure/admin" "$staged/secure/cgi-bin"

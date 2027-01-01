@@ -1,0 +1,45 @@
+#!/bin/sh
+# Private native-driver bridge. Never exposed as a customer/admin command.
+set -efu
+. /usr/lib/blazepiso/common
+id=$1;op=$2;target=${3:--};nonce=${4:--};pulses=${5:-0}
+slot_id "$id" || exit 1
+mode=$(db "SELECT mode FROM slot WHERE id='$id'")
+case "$mode" in usb|serial);;*)exit 1;;esac
+case "$op" in
+ poll)
+  hex16 "$nonce" && valid "$pulses" '^(0|[1-9][0-9]{0,9})$' || exit 1
+  if hex32 "$target" && [ "$pulses" != 0 ];then
+   mkdir -p /tmp/blazepiso-serial-activity
+   old=$(cat "/tmp/blazepiso-serial-activity/$id" 2>/dev/null || :)
+   if [ "$old" != "$target $nonce $pulses" ];then
+    db "UPDATE slot SET until_at=unixepoch()+(SELECT idle_seconds FROM coin_policy WHERE id=1)
+     WHERE id='$id' AND target='$target' AND until_at>unixepoch()
+     AND EXISTS(SELECT 1 FROM collection WHERE slot='$id' AND closed=0);" >/dev/null
+    printf '%s %s %s\n' "$target" "$nonce" "$pulses" > "/tmp/blazepiso-serial-activity/$id"
+   fi
+  fi
+  heartbeat "$id"
+  next=$(db "SELECT s.target FROM slot s JOIN collection c ON c.slot=s.id WHERE s.id='$id' AND s.until_at>unixepoch()+1 AND c.closed=0")
+  [ ! -d "$BP_DATA/network-change" ] || next=''
+  printf '%s 1500\n' "${next:--}";;
+ coin)
+  hex32 "$target" && hex16 "$nonce" && uint "$pulses" 255 || exit 1
+  child=$nonce$nonce
+  # Every captured batch is an independent one-use ticket. Its immutable owner,
+  # rate and purchase terms come from the window opened before hardware enable.
+  # A closed/reassigned slot cannot redirect a recovered batch to a new customer.
+  result=$(db "BEGIN IMMEDIATE;
+   INSERT OR IGNORE INTO coin_window SELECT '$child',slot,mode,owner,ip,seconds,cents FROM coin_window
+    WHERE target='$target' AND slot='$id' AND mode='$mode' AND NOT EXISTS(SELECT 1 FROM receipt WHERE slot='$id' AND nonce='$nonce');
+   INSERT OR IGNORE INTO collection_ticket SELECT '$child',purchase FROM collection_ticket WHERE target='$target';
+   INSERT OR IGNORE INTO window_terms SELECT '$child',validity,quota FROM window_terms WHERE target='$target';
+   INSERT INTO receipt(slot,nonce,target,pulses,owner,ip,seconds,cents,stamp)
+    SELECT slot,'$nonce',target,$pulses,owner,ip,seconds*$pulses,cents*$pulses,unixepoch() FROM coin_window
+    WHERE target='$child' AND slot='$id' AND NOT EXISTS(SELECT 1 FROM receipt WHERE slot='$id' AND nonce='$nonce');
+   SELECT seq FROM receipt WHERE slot='$id' AND nonce='$nonce' AND target='$child' AND pulses=$pulses;
+   COMMIT;")
+  [ -n "$result" ] || exit 1
+  echo OK;;
+ *)exit 1;;
+esac

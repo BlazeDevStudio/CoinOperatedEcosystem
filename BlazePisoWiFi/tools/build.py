@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 def digest(data):
     return hashlib.sha256(data).hexdigest()
 
-def package(edition, out, verifier=None, portal_template=None):
+def package(edition, out, verifier=None, portal_template=None, serial_native=None):
     files = {}
     def add(dest, src):
         files[dest] = (ROOT/src).read_bytes().replace(b'\r\n', b'\n')
@@ -18,7 +18,7 @@ def package(edition, out, verifier=None, portal_template=None):
         files["payload/initial-admin.hash"] = verifier
     for name in ("common","schema.sql"):
         add("payload/"+name, "core/"+name)
-    for name in ("gate","vendo-network","usb-diagnostics","domain-rules","session-transfer","radio-hardware","admin-audit","session-policy","plan-terms","service","driver","apply-schema","remote-config","admin-operations","management-extra","benefits","access-policy","network-settings","network-recover","lamp-state","system-settings","system-actions","backup","restore","restore-web","bandwidth","configure-driver","accounts","web-access","set-address","check-web"):
+    for name in ("serial-device","serial-pulses","serial-account","serial-settings","gate","vendo-network","usb-diagnostics","domain-rules","session-transfer","radio-hardware","admin-audit","session-policy","plan-terms","service","driver","apply-schema","remote-config","admin-operations","management-extra","benefits","access-policy","network-settings","network-recover","lamp-state","system-settings","system-actions","backup","restore","restore-web","bandwidth","configure-driver","accounts","web-access","set-address","check-web"):
         add("payload/"+name,"openwrt/"+name)
     for name in ("uninstall.sh","probe.sh","install.sh"):
         add(name, "openwrt/"+name)
@@ -104,6 +104,17 @@ def package(edition, out, verifier=None, portal_template=None):
     sizes.extend(len(files["payload/"+area+"/index.html"]) for area in ("admin","customer"))
     estimate=128+sum(4*((size+4095)//4096) for size in sizes)
     files['install-size-kib.txt']=str(estimate).encode()
+    if not serial_native:raise ValueError('Build the native serial helper and pass --serial-native DIR')
+    native=json.loads((serial_native/'manifest.json').read_text(encoding='utf-8'))
+    if native['_source_sha256']!=digest((ROOT/'controllers/serial/serial-lines.c').read_bytes().replace(b'\r\n',b'\n')):raise ValueError('Rebuild native serial helpers after source changes')
+    maximum=0
+    for arch in ('arm','aarch64','mips','mipsel','i386','x86_64'):
+        raw=(serial_native/arch).read_bytes()
+        if digest(raw)!=native[arch]['sha256']:raise ValueError('Native helper hash mismatch: '+arch)
+        files['native/'+arch+'/serial-lines']=raw;maximum=max(maximum,len(raw))
+    estimate+=4*((maximum+4095)//4096)
+    files['install-size-kib.txt']=str(estimate).encode()
+    add('LICENSE-musl','docs/licenses/musl-COPYRIGHT.txt')
     files["MANIFEST.sha256"]=''.join(digest(v)+'  '+k+'\n' for k,v in sorted(files.items())).encode()
     buffer=io.BytesIO()
     with tarfile.open(fileobj=buffer,mode="w:gz") as archive:
@@ -123,6 +134,7 @@ def main():
     p.add_argument('--esp-downloads',type=Path,help='Arduino downloads/packages directory')
     p.add_argument('--firmware',type=Path,help='Prebuilt RemoteCS .bin; otherwise build with arduino-cli')
     p.add_argument('--portal-template',type=Path,help='Owner-supplied LPB 15.3 Blue design ZIP')
+    p.add_argument('--serial-native',type=Path,required=True,help='Directory built by tools/build_serial.py with manifest.json')
     p.add_argument('--packages-only',action='store_true')
     p.add_argument('--plink',type=Path,default=Path('C:/Program Files/PuTTY/plink.exe'))
     p.add_argument('--initial-admin-verifier',type=Path,help='Private first-install SHA512-crypt verifier')
@@ -131,7 +143,7 @@ def main():
     verifier=args.initial_admin_verifier.read_bytes().strip() if args.initial_admin_verifier else None
     if verifier is not None and not re.fullmatch(rb'\$6\$[./0-9A-Za-z]{1,16}\$[./0-9A-Za-z]{86}',verifier):
         p.error('Invalid first-install verifier')
-    for edition in ('UltraLight','Lite','Full'):package(edition,out,verifier,args.portal_template)
+    for edition in ('UltraLight','Lite','Full'):package(edition,out,verifier,args.portal_template,args.serial_native)
     build_preview(out)
     if args.esp_index and args.esp_downloads:bundle(ROOT,out,args.esp_index,args.esp_downloads)
     if args.packages_only:return

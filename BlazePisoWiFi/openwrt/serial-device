@@ -1,0 +1,32 @@
+#!/bin/sh
+# Read-only serial identity and console exclusion. Does not open the tty.
+serial_available() {
+ name=${1##*/}
+ printf '%s\n' "$1" | grep -Eq '^/dev/tty(USB|ACM|S|AMA)[0-9]+$' || return 1
+ [ -c "$1" ] && [ -e "${BP_SERIAL_SYSFS:-/sys/class/tty}/$name/device" ] || return 1
+ grep -wq "$name" /sys/class/tty/console/active 2>/dev/null && return 1
+ grep -Eq "(console=$name([, ]|$)|^$name::)" /proc/cmdline /etc/inittab 2>/dev/null && return 1
+ case "$name" in ttyS*)grep -Eq "^[[:space:]]*${name#ttyS}: uart:unknown" /proc/tty/driver/serial 2>/dev/null && return 1;;esac
+ return 0
+}
+serial_identity() {
+ path=$(readlink -f "${BP_SERIAL_SYSFS:-/sys/class/tty}/${1##*/}/device") || return 1
+ original=$path;interface=''
+ while [ "$path" != / ];do
+  [ ! -f "$path/bInterfaceNumber" ] || interface=$(cat "$path/bInterfaceNumber")
+  if [ -f "$path/idVendor" ] && [ -f "$path/idProduct" ];then
+   printf 'usb:%s:%s:%s:%s:%s\n' "$(cat "$path/idVendor")" "$(cat "$path/idProduct")" "$(cat "$path/serial" 2>/dev/null || :)" "$interface" "$path";return
+  fi
+  path=${path%/*};[ -n "$path" ] || break
+ done
+ printf 'uart:%s\n' "$original"
+}
+serial_resolve() (
+ set +f
+ expected=$2
+ for dev in "$1" /dev/ttyUSB* /dev/ttyACM* /dev/ttyS* /dev/ttyAMA*;do
+  serial_available "$dev" || continue
+  [ "$(serial_identity "$dev")" != "$expected" ] || { echo "$dev";return; }
+ done
+ return 1
+)

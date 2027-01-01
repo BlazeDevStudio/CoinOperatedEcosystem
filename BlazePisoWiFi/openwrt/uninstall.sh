@@ -1,6 +1,9 @@
 #!/bin/sh
 set -eu
 [ -f /etc/blazepiso/owned ] || { echo 'No managed installation'; exit 1; }
+for pending in /etc/blazepiso/serial/*/*.pending /etc/blazepiso/serial/*/*.ready;do
+ [ ! -f "$pending" ] || { echo 'Settle recorded serial coin batches before uninstalling.';exit 1; }
+done
 sh /usr/lib/blazepiso/network-settings recover
 /etc/init.d/blazepiso-netrecover disable
 rm -f /etc/init.d/blazepiso-netrecover

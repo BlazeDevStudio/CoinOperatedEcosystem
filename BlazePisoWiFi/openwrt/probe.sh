@@ -3,6 +3,7 @@ set -eu
 [ -f /etc/openwrt_release ] && [ "$(id -u)" = 0 ] || { echo 'Authenticated OpenWrt root required'; exit 1; }
 slot_capabilities() {
  echo 'esp wireless'
+ [ ! -x /usr/lib/blazepiso/serial-lines ] || echo 'native modem'
  if command -v stty >/dev/null;then
   for dev in /dev/ttyS* /dev/ttyAMA* /dev/ttyUSB* /dev/ttyACM*;do
    name=${dev##*/};[ -c "$dev" ] && [ -e "/sys/class/tty/$name/device" ] || continue
