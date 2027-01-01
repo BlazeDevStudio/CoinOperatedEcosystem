@@ -1,0 +1,31 @@
+#!/bin/sh
+# Read-only support report. Deliberately excludes Wi-Fi keys, accounts and customer leases.
+export LC_ALL=C
+printf 'Blaze network path report\n'
+date -u
+printf '\nWritable storage (KiB)\n'
+df -k /overlay /tmp 2>/dev/null || df -k /
+printf '\nDefault routes\n'
+ip -4 route show default
+printf '\nInterfaces and addresses\n'
+ip -o -4 addr show
+printf '\nLink membership and counters\n'
+for path in /sys/class/net/*;do
+ [ -e "$path" ] || continue
+ name=${path##*/};master=$(readlink "$path/master" 2>/dev/null);master=${master##*/}
+ printf '%s state=%s master=%s rx=%s tx=%s rx_errors=%s tx_errors=%s\n' "$name" "$(cat "$path/operstate")" "${master:--}" "$(cat "$path/statistics/rx_packets")" "$(cat "$path/statistics/tx_packets")" "$(cat "$path/statistics/rx_errors")" "$(cat "$path/statistics/tx_errors")"
+ [ ! -f "$path/bridge/vlan_filtering" ] || printf '  vlan_filtering=%s ports=%s\n' "$(cat "$path/bridge/vlan_filtering")" "$(ls "$path/brif" | tr '\n' ' ')"
+done
+printf '\nConfigured VLANs and bridge parents\n'
+uci -q show network | grep -E '\.(type|device|ifname|name|vid|vlan|ports|proto|ipaddr|netmask|vlan_filtering)=' | head -160
+printf '\nLive bridge VLAN table\n'
+if command -v bridge >/dev/null;then bridge vlan show;else echo 'bridge utility unavailable; configuration alone does not prove forwarding.';fi
+printf '\nSSID network bindings (no keys)\n'
+uci -q show wireless | grep -E '\.(ssid|network|mode|disabled)=' | head -80
+printf '\nDHCP interface policy (no leases)\n'
+uci -q show dhcp | grep -E '\.(interface|ignore|start|limit|dhcpv4)=' | head -80
+printf '\nUART console reservation\n'
+cat /sys/class/tty/console/active 2>/dev/null
+cat /proc/tty/driver/serial 2>/dev/null | head -20
+printf '\nChecks: guest SSIDs need a bridge to the matching tagged VLAN. Both cable ends need the same VLAN. A working AP path does not prove paid access, isolation or per-vendo DHCP.\n'
+exit 0

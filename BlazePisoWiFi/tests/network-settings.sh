@@ -163,4 +163,9 @@ sqlite3 /etc/blazepiso/ledger.db "UPDATE slot SET target='2020202020202020202020
 if apply;then exit 1;fi
 echo VENDO_BINDING_HYBRID_AND_ROLLBACK_PASSED
 . /subnet-tests
+mkdir -p /tmp/dsa-test/cpu0 /tmp/dsa-test/lan2
+printf 2 > /tmp/dsa-test/cpu0/ifindex
+printf 2 > /tmp/dsa-test/lan2/iflink
+printf 00000000 > /tmp/dsa-test/lan2/phys_switch_id
+if printf '%s' '{"kind":"vlan","vid":"222","parent":"cpu0","role":"ap","ports":""}' | BP_NETWORK_SYSFS=/tmp/dsa-test sh "$lib/network-settings" review;then exit 1;fi
 echo NETWORK_SETTINGS_TESTS_PASSED

@@ -1,4 +1,4 @@
-# Blaze PisoWiFi 0.7.0-lab.22
+# Blaze PisoWiFi 0.7.0-lab.23
 
 ## Lab.22 serial coin controllers
 

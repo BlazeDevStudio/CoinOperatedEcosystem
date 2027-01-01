@@ -4,7 +4,7 @@ function demoNetwork(){
  interfaces:[{id:'wan',device:'wan',proto:'dhcp',wan:true,metric:'0',mtu:'1500'},{id:'lan',device:'br-lan',proto:'static',ipaddr:'192.168.68.60',netmask:'255.255.255.0'},{id:'bpz',device:'br-blazeguest',proto:'static',ipaddr:'12.6.20.1',netmask:'255.255.255.0'}],
  radios:[{id:'radio0',band:'2g',channel:'1',channels:['1','6','11'],htmode:'HT20',country:'PH',txpower:'20'},{id:'radio1',band:'5g',channel:'36',channels:['36','40','44','48'],htmode:'VHT40',country:'PH',txpower:'20'}],
  wifi:[{id:'bpz',device:'radio0',network:'bpz',ssid:'Blaze PisoWiFi Lab',encryption:'none',disabled:'0',hidden:'0',isolate:'1'}],
- lan_bindings:[],devices:[{id:'eth2',bridge:false,filtering:false,master:'',ports:[],bindable:true},{id:'br-lan',bridge:true,filtering:true,master:'',ports:['lan1','lan2','lan3']},{id:'br-uplink',bridge:true,filtering:false,master:'',ports:['eth0']},{id:'wan',bridge:false,filtering:false,master:'',ports:[]}],vlans:[]};
+ lan_bindings:[],devices:[{id:'cpu0',conduit:true,bridge:false,filtering:false,master:'',ports:[],bindable:false},{id:'eth2',bridge:false,filtering:false,master:'',ports:[],bindable:true},{id:'br-lan',bridge:true,filtering:true,master:'',ports:['lan1','lan2','lan3']},{id:'br-uplink',bridge:true,filtering:false,master:'',ports:['eth0']},{id:'wan',bridge:false,filtering:false,master:'',ports:[]}],vlans:[]};
  if(station.networkPending&&station.networkPending.expires<=Date.now()/1000){station.network=station.networkPending.before;delete station.networkPending;remember();}
  return station.network;
 }
@@ -18,7 +18,7 @@ function mockNetwork(body){
   if(['wifi','radio'].includes(d.kind)&&station.noWifi)fail('No Wi-Fi hardware detected.');
   if(d.kind==='hybrid'){
    const parent=next.devices.find(v=>v.id===d.parent);
-   if(!parent?.bridge||parent.filtering||parent.master||/^br-(blazeguest|bpv|bph)/.test(parent.id)||!Number.isInteger(+d.native)||+d.native<1||+d.native>4094)fail('Select an unfiltered bridge and native VLAN ID 1–4094.');
+   if(!parent?.bridge||parent.filtering||parent.master||/^br-(blazeguest|bpv|bph)/.test(parent.id)||!Number.isInteger(+d.native)||+d.native<1||+d.native>4094)fail('Select an unfiltered bridge and native VLAN ID 1â€“4094.');
    if(n.vlans.some(v=>v.device===d.parent)||n.devices.some(v=>v.id==='br-bph'+d.native))fail('Existing VLAN layout requires native review.');
    parent.filtering=true;next.devices.push({id:'br-bph'+d.native,bridge:true,filtering:false,master:'',ports:[d.parent+'.'+d.native]});
    next.vlans.push({id:'bph'+d.native,vlan:d.native,device:d.parent,ports:parent.ports.map(v=>v+':u*').join(' '),role:'existing',managed:false});
@@ -31,7 +31,7 @@ function mockNetwork(body){
    if(next.interfaces.some(i=>{if(i.id==='bpn'+d.vid||!i.ipaddr)return false;const bits=(i.netmask||'255.255.255.0').split('.').reduce((a,v)=>a+Number(v).toString(2).replaceAll('0','').length,0),block=2**(32-Math.min(24,bits));return Math.floor(num(d.address)/block)===Math.floor(num(i.ipaddr)/block);}))fail('The requested subnet overlaps an existing network.');
    v.subnet=d.address;next.interfaces=next.interfaces.filter(i=>i.id!=='bpn'+d.vid);next.interfaces.push({id:'bpn'+d.vid,device:'br-bpv'+d.vid,proto:'static',ipaddr:d.address,netmask:'255.255.255.0'});
    next.dhcp??={};next.dhcp['bpn'+d.vid]={start:50,limit:150,leasetime:'1h'};
-   summary='VLAN '+d.vid+': '+d.address+'/24, DHCP .50–.199, one-hour leases. Guest subnets are isolated at the routed firewall. Existing clients must renew their leases.';
+   summary='VLAN '+d.vid+': '+d.address+'/24, DHCP .50â€“.199, one-hour leases. Guest subnets are isolated at the routed firewall. Existing clients must renew their leases.';
   }else if(d.kind==='vendo'){
    if(!Object.hasOwn(station.slots,d.slot)||(d.vid!=='0'&&!n.vlans.some(v=>v.role==='guest'&&(v.vlan||v.vid)===d.vid)))fail('Select an existing controller and guest VLAN.');
    if(coinWindow&&!coinWindow.done&&coinWindow.expires>Date.now()-8000&&coinWindow.slot===d.slot)fail('Finish the active coin purchase first.');
@@ -43,6 +43,7 @@ function mockNetwork(body){
    summary=(d.remove==='1'?'Detach ':'Bind ')+d.port+' to the guest bridge. Other LAN and WAN assignments remain unchanged.';
   }else if(d.kind==='vlan'){
    const parent=n.devices.find(x=>x.id===d.parent);if(!Number.isInteger(Number(d.vid))||Number(d.vid)<2||Number(d.vid)>4094||!parent||!['ap','guest'].includes(d.role))fail('Select VLAN ID 2-4094 and a detected parent.');
+   if(parent.conduit||parent.master)fail('Select the VLAN-filtered bridge, not a DSA CPU conduit or enslaved port.');
    if(n.vlans.some(v=>(v.vlan||v.vid)===d.vid))fail('This VLAN already exists; it was not overwritten.');
    if(parent.filtering&&(!d.ports||d.ports.split(' ').some(p=>!parent.ports.includes(p))))fail('Select valid tagged trunk ports.');
    if(parent.bridge&&!parent.filtering)fail('Prepare and confirm the hybrid bridge first.');

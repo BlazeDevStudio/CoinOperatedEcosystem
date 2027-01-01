@@ -43,3 +43,4 @@ html{background:var(--admin-background);color:#182c40}.station{background:var(--
 .station [hidden]{display:none!important}.report-switcher{display:flex;gap:.5rem;flex-wrap:wrap;margin-bottom:1rem}.station .report-switcher button{background:white;color:var(--admin-primary);border:1px solid var(--admin-primary)}.station .report-switcher button[aria-pressed=true]{background:var(--admin-primary);color:var(--admin-button-ink)}.station #access-role{font-size:.8rem;white-space:nowrap}.station tr:has([tabindex]){cursor:pointer}
 
 [data-radio-missing="1"]{display:none!important}
+#path-report{max-height:28rem;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;}

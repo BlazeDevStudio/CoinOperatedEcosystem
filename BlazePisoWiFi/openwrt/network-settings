@@ -67,7 +67,17 @@ vlan_json() {
  for f in vid vlan device ifname ports;do json_add_string "$f" "$(get network.$s.$f)";done
  json_close_object
 }
+dsa_conduit() (
+ index=$(cat "$netroot/$1/ifindex" 2>/dev/null) || return 1
+ for child in "$netroot"/*;do
+  [ "${child##*/}" != "$1" ] || continue
+  [ -n "$(cat "$child/phys_switch_id" 2>/dev/null)" ] || continue
+  [ "$(cat "$child/iflink" 2>/dev/null)" != "$index" ] || return 0
+ done
+ return 1
+)
 lan_available() {
+ dsa_conduit "$1" && return 1
  devname "$1" && [ -e "$netroot/$1" ] && [ -e "$netroot/$1/device" ] && [ "$1" != "$upstream" ] || return 1
  [ ! -d "$netroot/$1/wireless" ] && [ ! -d "$netroot/$1/bridge" ] && [ ! -e "$netroot/$1/master" ] || return 1
  [ -z "$(ip -o addr show dev "$1")" ] && [ -z "$(ip route show dev "$1")" ] || return 1
@@ -111,7 +121,7 @@ inventory() {
  for path in $netroot/*;do
   d=${path##*/};case "$d" in lo|wlan*|phy*|br-bpv*|*.*)continue;;esac
   [ ! -d "$path/wireless" ] || continue
-  json_add_object '';json_add_string id "$d";json_add_boolean bindable "$(lan_available "$d" && echo 1 || echo 0)";json_add_boolean bridge "$([ -d "$path/bridge" ] && echo 1 || echo 0)"
+  json_add_object '';json_add_boolean conduit "$(dsa_conduit "$d" && echo 1 || echo 0)";json_add_string id "$d";json_add_boolean bindable "$(lan_available "$d" && echo 1 || echo 0)";json_add_boolean bridge "$([ -d "$path/bridge" ] && echo 1 || echo 0)"
   json_add_boolean filtering "$(cat "$path/bridge/vlan_filtering" 2>/dev/null || echo 0)"
   json_add_string master "$(basename "$(readlink "$path/master" 2>/dev/null)" 2>/dev/null || :)"
   json_add_array ports;for port in "$path"/brif/*;do [ -e "$port" ] && json_add_string '' "${port##*/}";done;json_close_array
@@ -271,6 +281,7 @@ vlan_edit() {
  [ ! -e "$netroot/$parent/master" ] || fail 'Use the VLAN-filtered bridge, not one of its enslaved ports.'
  case "$parent" in lo|phy*|wlan*|br-blazeguest|br-bpv*|br-bph*|*.*)fail 'This device cannot be used as a VLAN trunk.';;esac
  case "$role" in ap|guest);;*)fail 'Select external AP bridge or PisoWiFi guest trunk.';;esac
+ dsa_conduit "$parent" && fail 'A DSA CPU conduit is not an external trunk. Select its VLAN-filtered bridge.'
  sid=bpv$vid;child=$parent.$vid;devname "$child" || fail 'Parent name is too long for this VLAN ID.'
  [ -z "$(cg network.$sid)" ] && [ ! -e "$netroot/$child" ] || fail 'This VLAN already exists; it was not overwritten.'
  if [ "$(cat $netroot/$parent/bridge/vlan_filtering 2>/dev/null || echo 0)" = 1 ];then

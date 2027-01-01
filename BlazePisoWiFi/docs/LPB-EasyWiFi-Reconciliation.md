@@ -104,3 +104,8 @@ Still outstanding: fair-queue shaping, per-vendo VLAN workflow, broader portal m
 ## Lab.20 per-vendo network workflow
 
 Added reviewed controller-to-guest-VLAN binding, native bridge FDB purchase authorization, VLAN deletion guard and active-purchase guard. Offline preview supports changing customer VLAN and validating purchase eligibility. Standalone WAN tagging preserves native upstream settings; existing VLAN-filtered bridges preserve PVIDs. Shared unfiltered bridge conversion, unique per-vendo DHCP subnets and physical forwarding tests remain outstanding. The USB diagnostic panel is read-only; the supplied USB-to-RS232 adapter failed enumeration on the sample router, and raw modem-line coin support remains unimplemented. See Lab20-Test-Results.md for precise evidence.
+
+
+## Lab.23 path diagnostics and physical AP reconciliation
+
+Added real network-path/storage report and export to Lite/Full, plus a preview using saved simulated state. DSA CPU interfaces are excluded and rejected as guest trunk or direct-LAN choices. EW71 physical testing demonstrated VLAN20 SSID traffic, R3P DHCP and portal access after correcting AP bridge topology. The AP correction remains; temporary server/test-client changes were removed. See Lab23-EW71.md for evidence and remaining physical limits. Wider gaps such as fair-queue shaping, portal media library, dashboard updates and financial disaster recovery remain open; this batch does not claim full reference parity.

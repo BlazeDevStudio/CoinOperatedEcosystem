@@ -130,6 +130,7 @@ case "${1:-}" in
    printf '%s %s\n' "$total" "$per" > "$candidate"
    if sh "$BP_HOME/bandwidth" "$candidate";then mv "$candidate" "$BP_DATA/bandwidth";reply Saved;fi
    rm -f "$candidate";deny 'Kernel bandwidth limiter unavailable';;
+ network-diagnostics) reply "$(sh "$BP_HOME/network-diagnostics")";;
  health) reply "$(uptime; df -k /; ip route show default; cat /proc/loadavg; command -v nft; nft list set inet blazepiso paid | head -c 1600)";;
  *) deny;;
 esac

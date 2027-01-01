@@ -47,7 +47,7 @@ function changeAccount(body){
  if(a==='accounts remove'){delete station.roles[old];demand(old!==actor,'You are currently using this account.');demand(users.delete(old),'Account unavailable.');return 'Removed';}
  demand(a==='accounts add'||users.has(old),'Account unavailable.');
  demand((a==='accounts edit'&&name===old)||!users.has(name),'That username is already in use.');
- demand((!pass&&a==='accounts edit')||(pass.length>=8&&pass.length<=128),'Use 8–128 characters.');
+ demand((!pass&&a==='accounts edit')||(pass.length>=8&&pass.length<=128),'Use 8â€“128 characters.');
  const value=pass||users.get(old);if(a==='accounts edit'){users.delete(old);if(actor===old)actor=name;}
  users.set(name,value);return 'Saved';
 }
@@ -99,7 +99,7 @@ async function mockAdminImpl(body){
  case 'session-policy-list':return station.sessions.map(policyRow).join('\n');
  case 'session-policy-log':return (station.customerPolicyLog||[]).slice().reverse().slice(0,200).map(r=>r.join('|')).join('\n');
  case 'session-policy-save':case 'session-policy-reset':{
-  demand(station.sessions.some(s=>s.mac===a),'Choose an existing customer.');demand(a!==demoMac||!coinWindow||coinWindow.done||coinWindow.expires<=Date.now(),'Finish this customer’s active coin purchase before changing limits.');
+  demand(station.sessions.some(s=>s.mac===a),'Choose an existing customer.');demand(a!==demoMac||!coinWindow||coinWindow.done||coinWindow.expires<=Date.now(),'Finish this customerâ€™s active coin purchase before changing limits.');
   station.customerPolicies??={};const p={...customerPolicy(a)};
   if(op==='session-policy-reset')p.used=0;else{const [,owner,deadline,quota,up,down]=body.split(' ');Object.assign(p,{deadline:num(deadline,0,4102444800),quota:num(quota,0,1099511627776),up:num(up,0,1000000),down:num(down,0,1000000)});demand(!p.deadline||p.deadline*1000>Date.now(),'Choose a future validity deadline.');}
   station.customerPolicies[a]=p;station.customerPolicyLog??=[];station.customerPolicyLog.push([new Date().toLocaleString(),a,op==='session-policy-reset'?'reset':'save',actor]);remember();return 'Customer policy saved. Offline traffic simulation uses these limits.';
@@ -168,6 +168,7 @@ async function mockAdminImpl(body){
  case 'lamp-save':station.lamps??={};station.lamps[a]=body.split(' ').slice(2).join(' ');break;
  case 'collection-log':return (station.ends||[]).map(x=>x.join('|')).join('\n');
  case 'adjustment-log':return (station.adjustments||[]).map(x=>x.join('|')).join('\n');
+ case 'network-diagnostics':return 'OFFLINE SIMULATION - no hardware measured\n'+JSON.stringify({interfaces:station.network.interfaces,vlans:station.network.vlans,devices:station.network.devices,free_overlay_kib:8820,uart:'ttyS0 reserved: system console'},null,2);
  case 'network-info':return 'Offline preview: example guest bridge br-blaze at 12.6.20.1. Connect to a router to inspect its actual network and radios.';
  case 'backup-export':return btoa(unescape(encodeURIComponent(JSON.stringify(mockBackup()))));
  case 'restore-review':{
@@ -192,7 +193,7 @@ async function mockAdminImpl(body){
  case 'remote-save':station.remote??={};station.remote[a]='E'+body.split(' ')[2]+' B3 '+body.split(' ').slice(3).join(' ');return 'Saved';
  case 'slot-details':return Object.entries(station.slots).map(([id,mode])=>{const sales=station.sales.filter(s=>s.slot===id);return [id,mode,'online',sales.length,sales.reduce((n,s)=>n+s.cents,0)].join('|');}).join('\n');
  case 'slot-devices':return 'esp wireless\nnative modem\nserial /dev/ttyS2\nusb /dev/ttyUSB0\ngpio /dev/gpiochip0';
- case 'serial-settings':return 'mapping='+(station.serialMappings?.[a]||station.slots[a]||'unconfigured')+'\ncapture='+(station.serialFaults?.[a]?'fault — reconcile physical coins':'simulated online')+'\npending_batches=0';
+ case 'serial-settings':return 'mapping='+(station.serialMappings?.[a]||station.slots[a]||'unconfigured')+'\ncapture='+(station.serialFaults?.[a]?'fault â€” reconcile physical coins':'simulated online')+'\npending_batches=0';
  case 'serial-reset':demand(!coinWindow||coinWindow.done||coinWindow.slot!==a,'Close the active purchase first.');if(station.serialFaults)delete station.serialFaults[a];break;
  case 'map-slot':{
   demand(/^[A-Za-z0-9_-]{1,32}$/.test(a)&&!Object.hasOwn(Object.prototype,a),'Enter a valid slot name.');demand(['esp','serial','usb','gpio'].includes(b),'Select a connection.');
