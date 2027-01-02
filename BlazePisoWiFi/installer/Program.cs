@@ -36,6 +36,11 @@ namespace Blaze {
    foreach(var row in Encoding.UTF8.GetString(raw).Split('\n'))if(row.StartsWith(prefix)){found=true;var f=row.Split('|');if(!installed.Contains(" "+f[1]+" "))size+=long.Parse(f[2]);}
    return found?size:-1;
   }
+  static byte[] InstallInput(string edition,string password){
+   if(password.IndexOfAny(new[]{'\r','\n','\0'})>=0)throw new IOException("The SSH password must be a single line.");
+   byte[] first=Encoding.UTF8.GetBytes(password+"\n"),overlay=Overlay(edition),input=new byte[first.Length+overlay.Length];
+   Buffer.BlockCopy(first,0,input,0,first.Length);Buffer.BlockCopy(overlay,0,input,first.Length,overlay.Length);Array.Clear(first,0,first.Length);return input;
+  }
   public static async Task<string> Install(Route r,string k,string p,string ed,CancellationToken ct){
    string info=await Probe(r,k,p,ct),file="/tmp/blaze-deps-"+Guid.NewGuid().ToString("N")+".tgz";
    byte[] deps=ed=="UltraLight"?null:DependencyAsset(DependencyProfile(info)+".tgz");
@@ -46,8 +51,8 @@ namespace Blaze {
    try{
     if(deps!=null)await Transport.Ssh(r,k,p,"umask 077; cat > "+file,deps,ct);
     string unpack=deps==null?"":"tar xzf "+file+"; ";
-    string cmd="set -e; d=$(mktemp -d /tmp/blaze-install.XXXXXX); trap 'rm -rf \"$d\"' EXIT; cd \"$d\"; tar xzf -; sha256sum -c MANIFEST.sha256 >/dev/null; "+unpack+"sh install.sh auto";
-    result=await Transport.Ssh(r,k,p,cmd,Overlay(ed),ct);
+    string cmd="set -e; IFS= read -r bootstrap; d=$(mktemp -d /tmp/blaze-install.XXXXXX); trap 'rm -rf \"$d\"' EXIT; cd \"$d\"; tar xzf -; sha256sum -c MANIFEST.sha256 >/dev/null; "+unpack+"printf '%s\\n' \"$bootstrap\" | sh install.sh auto bootstrap-stdin; unset bootstrap";
+    byte[] input=InstallInput(ed,p);try{result=await Transport.Ssh(r,k,p,cmd,input,ct);}finally{Array.Clear(input,0,input.Length);}
    }catch(Exception e){error=e;}
    if(deps!=null){try{await Transport.Ssh(r,k,p,"rm -f "+file,null,CancellationToken.None);}catch{if(error==null)throw;}}
    if(error!=null)throw error;return result;
@@ -170,7 +175,7 @@ namespace Blaze {
     var box=new FlowLayoutPanel{Dock=DockStyle.Fill,Padding=new Padding(15),FlowDirection=FlowDirection.TopDown,WrapContents=false};form.Controls.Add(box);
     box.Controls.Add(new Label{AutoSize=true,Text="Guest network dashboard"});
     box.Controls.Add(new TextBox{ReadOnly=true,Width=500,Text="https://"+guest+"/admin/"});
-    box.Controls.Add(new Label{AutoSize=true,Text=bootstrap?"Initial username: admin":"Manage dashboard usernames and passwords in Accounts."});
+    box.Controls.Add(new Label{AutoSize=true,Text=bootstrap?"Initial username: admin":"Fresh installations use admin and the SSH password entered during installation. Existing logins are managed in Accounts."});
     var field=new TextBox{ReadOnly=true,UseSystemPasswordChar=true,Text=pass,Width=380,Visible=bootstrap};box.Controls.Add(field);
     var show=new CheckBox{Text="Show initial password",Visible=bootstrap,AutoSize=true};show.CheckedChanged+=(s,e)=>field.UseSystemPasswordChar=!show.Checked;box.Controls.Add(show);
     box.Controls.Add(new Label{Width=510,Height=38,Text="Compare this certificate fingerprint on first sign-in from the guest network."});box.Controls.Add(new TextBox{ReadOnly=true,Width=500,Multiline=true,Height=52,Text=fp});

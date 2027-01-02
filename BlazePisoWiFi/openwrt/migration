@@ -2,7 +2,7 @@
 # Data-only migration. No uploaded SQL/schema, router config, accounts or keys.
 set -eu
 . /usr/lib/blazepiso/common
-tables='session receipt voucher voucher_issue voucher_policy voucher_terms session_policy customer_label operator_adjustment session_transfer access_grant coin_window collection_ticket purchase_terms window_terms purchase_bonus bonus_rule bonus_validity collection_end rate slot_rate voucher_plan voucher_plan_terms rate_terms bonus_config coin_policy controller_label'
+tables='schedule_run session receipt voucher voucher_issue voucher_policy voucher_terms session_policy customer_label operator_adjustment session_transfer access_grant coin_window collection_ticket purchase_terms window_terms purchase_bonus bonus_rule bonus_validity collection_end rate slot_rate voucher_plan voucher_plan_terms rate_terms bonus_config coin_policy controller_label'
 base=$BP_DATA/migration-review
 op=${1:-};actor=${REMOTE_USER:-root-tunnel}
 valid "$actor" '^[A-Za-z0-9_.-]{1,32}$' || exit 1
@@ -74,6 +74,7 @@ case "$op" in
   for local_table in slot domain_rule domain_address admin_audit system_action mac_policy schedule;do
    sqlite3 -bail "$stage" "ATTACH DATABASE '$DB' AS destination;DELETE FROM $local_table;INSERT INTO $local_table SELECT * FROM destination.$local_table;"
   done
+  sqlite3 "$stage" "ATTACH DATABASE '$DB' AS destination;INSERT OR IGNORE INTO schedule_run SELECT * FROM destination.schedule_run;"
   sqlite3 "$stage" 'UPDATE slot SET target=NULL,owner=NULL,ip=NULL,until_at=0;'
   # Recreate local triggers only after importing balances and historical receipts.
   sh "$BP_HOME/apply-schema" "$stage" "$BP_HOME/schema.sql" >/dev/null
@@ -108,6 +109,7 @@ case "$op" in
   for local_table in slot domain_rule domain_address admin_audit system_action mac_policy schedule;do
    sqlite3 -bail "$base/active/ledger.db" "ATTACH DATABASE '$DB' AS destination;DELETE FROM $local_table;INSERT INTO $local_table SELECT * FROM destination.$local_table;"
   done
+  sqlite3 "$base/active/ledger.db" "ATTACH DATABASE '$DB' AS destination;INSERT OR IGNORE INTO schedule_run SELECT * FROM destination.schedule_run;"
   sqlite3 "$base/active/ledger.db" 'UPDATE slot SET target=NULL,owner=NULL,ip=NULL,until_at=0;'
   # Stop workers before swapping the ledger. Existing CGI operations use the shared ledger lock.
   restart_needed=1

@@ -2,6 +2,8 @@
 set -eu
 umask 077
 cd "$(dirname "$0")"
+bootstrap=0
+if [ "${2:-}" = bootstrap-stdin ];then IFS= read -r initial_password || exit 1;bootstrap=1;fi
 edition=$(cat payload/edition)
 case "$edition" in UltraLight|Lite|Full);; *) exit 1;;esac
 [ -f /etc/openwrt_release ] && [ "$(id -u)" = 0 ] || exit 1
@@ -82,6 +84,10 @@ fi
 [ "$(sqlite3 :memory: 'SELECT unixepoch()>0')" = 1 ] || { echo 'SQLite 3.38 or newer required'; exit 1; }
 [ ! -e "$staged" ] || { echo 'Prior staging directory exists, inspect it before retrying'; exit 1; }
 mkdir "$staged"; cp -a payload/. "$staged/"
+if [ "$bootstrap" = 1 ];then
+ printf '%s\n' "$initial_password" | BP_HOME="$staged" BP_DATA="$state" sh ./bootstrap-admin
+ unset initial_password
+fi
 cpu=$(uname -m)
 case "$cpu" in
  x86_64|aarch64)native=$cpu;;i?86)native=i386;;armv[5-8]*|arm)native=arm;;
@@ -94,7 +100,7 @@ chmod 755 "$staged/gate" "$staged/driver" "$staged"/*/cgi-bin/*
 chmod -R a+rX "$staged/customer" "$staged/admin" "$staged/controller"
 mkdir -p "$staged/secure/admin" "$staged/secure/cgi-bin"
 for file in index.html base.css customer.js lpb.js customer.css;do [ -f "$staged/customer/$file" ] || continue;ln "$staged/customer/$file" "$staged/secure/$file";done
-for file in units.js admin.js station.css designer.js slots.js accounts.js remote.js management.js network.js studio.js operations.js benefits.js session-policies.js plan-terms.js audit.js access-rules.js;do [ -f "$staged/admin/$file" ] || continue;ln "$staged/admin/$file" "$staged/secure/$file";done
+for file in scheduler.js units.js admin.js station.css designer.js slots.js accounts.js remote.js management.js network.js studio.js operations.js benefits.js session-policies.js plan-terms.js audit.js access-rules.js;do [ -f "$staged/admin/$file" ] || continue;ln "$staged/admin/$file" "$staged/secure/$file";done
 for area in secure admin;do
  ln "$staged/customer/index.html" "$staged/$area/preview.html"
  ln "$staged/default-theme.json" "$staged/$area/default-theme.json"
@@ -109,7 +115,7 @@ ln "$staged/customer/cgi-bin/api" "$staged/secure/cgi-bin/api"
 ln "$staged/admin/cgi-bin/manage" "$staged/secure/cgi-bin/manage"
 sed 's|href="/|href="/pisowifiadmin/|g;s|src="/|src="/pisowifiadmin/|g' "$staged/admin/index.html" > "$staged/uplink/dashboard.html"
 sed 's|href="/customer.css"|href="/pisowifiadmin/customer.css"|;s|src="/customer.js"|src="/pisowifiadmin/customer.js"|;s|src="/lpb.js"|src="/pisowifiadmin/lpb.js"|' "$staged/customer/index.html" > "$staged/uplink/preview.html"
-for file in units.js base.css station.css admin.js designer.js slots.js accounts.js remote.js management.js network.js studio.js operations.js benefits.js session-policies.js plan-terms.js audit.js access-rules.js customer.css customer.js lpb.js default-theme.json;do [ -f "$staged/admin/$file" ] || continue;ln "$staged/admin/$file" "$staged/uplink/$file";done
+for file in scheduler.js units.js base.css station.css admin.js designer.js slots.js accounts.js remote.js management.js network.js studio.js operations.js benefits.js session-policies.js plan-terms.js audit.js access-rules.js customer.css customer.js lpb.js default-theme.json;do [ -f "$staged/admin/$file" ] || continue;ln "$staged/admin/$file" "$staged/uplink/$file";done
 chmod 755 "$staged/uplink-cgi/access";chmod -R a+rX "$staged/uplink" "$staged/uplink-cgi"
 sh "$staged/apply-schema" "$state/ledger.db" "$staged/schema.sql" "$edition" >/dev/null
 [ -s "$state/admin.key" ] || openssl rand -hex 32 > "$state/admin.key"

@@ -46,19 +46,14 @@ for(const b of document.querySelectorAll('[data-form]'))b.onclick=()=>{try{const
 el('refresh').onclick=()=>refresh().catch(e=>el('result').textContent=e.message);
 window.addEventListener('hashchange',selectPage);selectPage();el('refresh').click();
 
-// Hardware and scheduler panels are kept in the main dashboard script so the
-// offline preview exercises the same controls as the router build.
+// USB and GPIO inspectors share the same dashboard code in the real build and preview.
 (()=>{
  const table=(id,rows)=>{const t=el(id);if(!t)return;t.replaceChildren();for(const r of rows){const row=t.insertRow();for(const v of r)row.insertCell().textContent=v;}};
  async function usb(){try{const lines=(await command('usb-inventory')).split('\n').filter(Boolean);table('usb-rows',lines.slice(1).map(x=>x.split('|')));el('usb-status').textContent=(lines.length-1)+' device entries. Detection is read-only.';}catch(e){el('usb-status').textContent=e.message;}}
  async function gpio(){try{const lines=(await command('gpio-inventory')).split('\n').filter(Boolean);table('gpio-rows',lines.slice(1).map(x=>x.split('|')));el('gpio-status').textContent=(lines.length-1)+' GPIO entries. No line was claimed.';}catch(e){el('gpio-status').textContent=e.message;}}
- async function schedule(){try{const lines=(await command('scheduler-list')).split('\n').filter(Boolean);table('schedule-rows',lines.map(x=>[...x.split('|'),'']));document.querySelectorAll('#schedule-rows tr').forEach((row,i)=>{const id=lines[i].split('|')[0],cell=row.lastElementChild,del=document.createElement('button');del.type='button';del.textContent='Delete';del.onclick=async()=>{try{el('schedule-status').textContent=await command('scheduler-delete '+id);await schedule();}catch(e){el('schedule-status').textContent=e.message;}};cell.append(del);});}catch(e){el('schedule-status').textContent=e.message;}}
  if(el('usb-refresh'))el('usb-refresh').onclick=usb;if(el('gpio-refresh'))el('gpio-refresh').onclick=gpio;
- if(el('schedule-kind'))el('schedule-kind').onchange=()=>el('schedule-slot-label').hidden=!/^lamp_/.test(el('schedule-kind').value);
- if(el('schedule-form'))el('schedule-form').onsubmit=async e=>{e.preventDefault();try{const arg=/^lamp_/.test(el('schedule-kind').value)?el('schedule-slot').value:'-';el('schedule-status').textContent=await command(['scheduler-save',el('schedule-id').value.trim(),el('schedule-kind').value,el('schedule-time').value,arg].join(' '));await schedule();}catch(err){el('schedule-status').textContent=err.message;}};
- function slots(){const select=el('schedule-slot');if(!select)return;select.replaceChildren();for(const row of (el('slotlist')?.textContent||'').split('\n').filter(Boolean)){const id=row.split(/\s+/)[0];if(/^[A-Za-z0-9_-]+$/.test(id))select.add(new Option(id,id));}}
- window.addEventListener('blaze-refresh',slots);window.addEventListener('hashchange',()=>{if(location.hash==='#usb')usb();if(location.hash==='#gpio')gpio();if(location.hash==='#scheduler'){slots();schedule();}});
- if(location.hash==='#usb')usb();if(location.hash==='#gpio')gpio();if(location.hash==='#scheduler'){slots();schedule();}
+ window.addEventListener('hashchange',()=>{if(location.hash==='#usb')usb();if(location.hash==='#gpio')gpio();});
+ if(location.hash==='#usb')usb();if(location.hash==='#gpio')gpio();
 })();
 
 

@@ -7,6 +7,7 @@ chmod +x /etc/init.d/blazepiso
 mkdir -p "$data/keys" "$data/web" "$data/serial" /etc/config
 sh "$lib/apply-schema" "$data/ledger.db" "$lib/schema.sql" >/dev/null
 sqlite3 "$data/ledger.db" "INSERT INTO receipt VALUES(1,'oldslot','nonce','target',5,'02:00:00:00:00:01','12.6.20.5',600,500,unixepoch());INSERT INTO session VALUES('02:00:00:00:00:02','12.6.20.6',0,333);INSERT INTO voucher VALUES('USED',600,'02:00:00:00:00:01');INSERT INTO voucher VALUES('NEW',900,NULL);INSERT INTO voucher_issue VALUES('NEW',unixepoch(),'batch');"
+sqlite3 "$data/ledger.db" "INSERT INTO schedule_run VALUES('source-rule',date('now','localtime'),'free_time','all:300',unixepoch(),'applied',1,'admin')"
 sh "$lib/migration" export > /tmp/move.json
 sqlite3 :memory: "SELECT json_valid(readfile('/tmp/move.json'))" | grep -qx 1
 if sh "$lib/migration" review < /tmp/move.json;then exit 1;fi
@@ -15,6 +16,7 @@ if sh "$lib/migration" export;then exit 1;fi
 mv "$data/ledger.db" /tmp/source.db
 sh "$lib/apply-schema" "$data/ledger.db" "$lib/schema.sql" >/dev/null
 sqlite3 "$data/ledger.db" "INSERT INTO slot(id,mode) VALUES('destination','esp');"
+sqlite3 "$data/ledger.db" "INSERT INTO schedule_run VALUES('destination-rule',date('now','localtime'),'set_rate','default:120:100',unixepoch(),'applied',1,'admin')"
 echo local-key > "$data/keys/destination";echo local-account > "$data/web/realm"
 if printf '{"format":"wrong"}' | sh "$lib/migration" review;then exit 1;fi
 sqlite3 :memory: "SELECT json_set(readfile('/tmp/move.json'),'$.tables.session[0][3]',-5);" > /tmp/bad.json
@@ -42,6 +44,7 @@ grep -q '^completed' "$data/migration-status" || { cat "$data/migration-worker.l
 [ "$(cat "$data/web/realm")" = local-account ]
 [ "$(sqlite3 "$data/ledger.db" "SELECT used FROM voucher WHERE code='USED'")" = 02:00:00:00:00:01 ]
 [ "$(sqlite3 "$data/ledger.db" 'PRAGMA integrity_check')" = ok ]
+[ "$(sqlite3 "$data/ledger.db" 'SELECT count(*) FROM schedule_run')" = 2 ]
 # Receipt identity survives; a duplicate cannot grant time on the new router.
 before=$(sqlite3 "$data/ledger.db" 'SELECT sum(paused) FROM session')
 if sqlite3 -bail "$data/ledger.db" "INSERT INTO receipt SELECT seq+10,slot,nonce,target,pulses,owner,ip,seconds,cents,stamp FROM receipt WHERE seq=1";then exit 1;fi

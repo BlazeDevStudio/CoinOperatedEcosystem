@@ -1,4 +1,10 @@
-# Blaze PisoWiFi 0.7.0-lab.29
+# Blaze PisoWiFi 0.7.0-lab.30
+
+## Lab.30 scheduled free time, pricing and installer login
+
+**Scheduler** now grants daily free time to eligible recently reachable guest MACs, changes station/controller rates and restores controller inheritance. It records one run per rule/local day, preserves paused balances, excludes paid sales from gifts and retains open purchase rates. Edit, enable/disable, due-only execution and run history work in the real build and preview. Conflicting price rules for the same scope/minute are refused. The preview provides a clearly labelled simulated schedule clock.
+
+Fresh Windows installations initialize the web username **admin** using the SSH password entered for that installation. The credential is streamed over SSH and retained only as a salted verifier. Existing web accounts remain managed in Accounts. New helper code does not store a plaintext password file. Router installation and ESP flashing remain paused. See [lab.30 instructions, tests and limits](docs/Lab30-Scheduler-Installer.md).
 
 ## Lab.29 easier coin and bandwidth units
 

@@ -51,15 +51,54 @@ function changeAccount(body){
  const value=pass||users.get(old);if(a==='accounts edit'){users.delete(old);if(actor===old)actor=name;}
  users.set(name,value);return 'Saved';
 }
+function scheduleClock(){
+ const d=station.scheduleDemoClock?new Date(station.scheduleDemoClock):new Date();demand(Number.isFinite(d.getTime()),'Choose a valid simulated clock.');
+ return [d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'),String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')];
+}
+function validateSchedule(kind,arg){
+ const a=arg.split(':'),slot=id=>Object.hasOwn(station.slots,id);
+ if(kind==='free_time'){demand(a.length===2&&(a[0]==='all'||slot(a[0])),'Choose an eligible guest network.');num(a[1],1,2592000);}
+ else if(kind==='set_rate'){demand(a.length===3&&(a[0]==='default'||slot(a[0])),'Choose a rate scope.');num(a[1],1,86400);num(a[2],1,100000);}
+ else if(kind==='reset_rate'||kind==='lamp_on'||kind==='lamp_off')demand(slot(arg),'Choose a controller.');
+ else demand(['restart','reboot','firewall'].includes(kind)&&arg==='-','Unsupported scheduled action.');
+}
+function priceScheduleConflict(id,kind,minute,arg){
+ if(!['set_rate','reset_rate'].includes(kind))return;
+ const scope=arg.split(':')[0];demand(!Object.entries(station.schedules||{}).some(([other,r])=>other!==id&&r[3]===1&&r[1]===minute&&['set_rate','reset_rate'].includes(r[0])&&r[2].split(':')[0]===scope),'Another enabled price rule targets this scope in the same minute. Choose another time or disable it first.');
+}
+function runSchedule(id){
+ const row=station.schedules?.[id];demand(row&&row[3]===1,'Rule is missing or disabled.');const [kind,minute,arg]=row;validateSchedule(kind,arg);
+ const [day,time]=scheduleClock();demand(Number(day.slice(0,4))>=2024&&time===minute,'Rule is not due in the simulated router-local minute.');station.scheduleRuns??=[];
+ if(station.scheduleRuns.some(r=>r.id===id&&r.day===day))return 'No change: already recorded for this local day.';
+ let affected=0,state='applied';const now=Date.now();
+ if(kind==='free_time'){
+  const [scope,raw]=arg.split(':'),seconds=Number(raw),seen=new Set();
+  const observed=station.demoObservedGuests||station.sessions.map(s=>({mac:s.mac,ip:s.ip,state:'REACHABLE',vlan:s.mac===demoMac?(station.demoVlan||0):0}));
+  for(const g of observed){
+   if(seen.has(g.mac)||!/^([0-9a-f]{2}:){5}[0-9a-f]{2}$/.test(g.mac)||!['REACHABLE','DELAY','PROBE'].includes(g.state))continue;seen.add(g.mac);
+   const bound=scope==='all'?'0':station.network?.vendoBindings?.[scope]||'0';if(bound!=='0'&&bound!==String(g.vlan||0))continue;
+   const policy=customerPolicy(g.mac);if(station.macPolicies?.[g.mac]==='block'||policy.deadline&&policy.deadline*1000<=now||policy.quota&&policy.used>=policy.quota)continue;
+   if(g.mac===demoMac&&coinWindow&&!coinWindow.done&&coinWindow.expires>=now-8000)continue;
+   let customer=station.sessions.find(s=>s.mac===g.mac);if(!customer){customer={mac:g.mac,ip:g.ip,end:0,held:0};station.sessions.push(customer);}
+   customer.ip=g.ip;if(customer.held)customer.held+=seconds;else customer.end=Math.max(customer.end,now)+seconds*1000;
+   station.adjustments??=[];station.adjustments.push([new Date().toLocaleString(),g.mac,seconds,'schedule:'+id]);affected++;
+  }
+ }else if(kind==='set_rate'){
+  const [scope,seconds,cents]=arg.split(':');if(scope==='default'){station.seconds=Number(seconds);station.cents=Number(cents);}else{station.slotRates??={};station.slotRates[scope]=[Number(seconds),Number(cents)];}affected=1;
+ }else if(kind==='reset_rate'){affected=station.slotRates?.[arg]?1:0;delete (station.slotRates||{})[arg];}
+ else if(kind==='lamp_on'||kind==='lamp_off'){station.lamps??={};station.lamps[arg]=[0,'18:00','06:00',kind==='lamp_on'?1:0];affected=1;}
+ else state='dispatched';
+ station.scheduleRuns.push({id,day,kind,arg,stamp:now,state,affected,actor:station.scheduleActors?.[id]||actor});remember();return 'Scheduled action '+state+' once for this local day (offline simulation).';
+}
 async function mockAdmin(body){
  const first=body.split('\n')[0],op=first.split(' ')[0],action=op==='accounts'?first.replace(' ','-'):op;
- const changes=new Set('media-save media-delete domain-save domain-delete transfer-apply accounts-add accounts-edit accounts-remove accounts-role themes-save themes-delete net-apply net-confirm net-rollback coin-terms-save coin-terms-reset session-policy-save session-policy-reset system-action restore-apply bonus-save bonus-delete voucher-plan-save voucher-plan-delete voucher-plan-issue slot-rate-save slot-rate-reset customer-label-save controller-label-save voucher-policy-save appearance-save coin-policy-save session-manage voucher-batch lamp-save system-save publish rate revoke voucher remote-lamp remote-approve remote-save map-slot serial-reset bandwidth slot-delete scheduler-save scheduler-delete scheduler-disable'.split(' '));
+ const changes=new Set('media-save media-delete domain-save domain-delete transfer-apply accounts-add accounts-edit accounts-remove accounts-role themes-save themes-delete net-apply net-confirm net-rollback coin-terms-save coin-terms-reset session-policy-save session-policy-reset system-action restore-apply bonus-save bonus-delete voucher-plan-save voucher-plan-delete voucher-plan-issue slot-rate-save slot-rate-reset customer-label-save controller-label-save voucher-policy-save appearance-save coin-policy-save session-manage voucher-batch lamp-save system-save publish rate revoke voucher remote-lamp remote-approve remote-save map-slot serial-reset bandwidth slot-delete scheduler-save scheduler-delete scheduler-disable scheduler-enable scheduler-run'.split(' '));
  let entry;if(changes.has(action)){station.adminAudit??=[];entry=[station.auditSequence=(station.auditSequence||0)+1,new Date().toLocaleString(),actor,action,'requested'];station.adminAudit.unshift(entry);station.adminAudit=station.adminAudit.slice(0,500);remember();}
  try{const result=await mockAdminImpl(body);if(entry)entry[4]='completed';return result;}catch(e){if(entry)entry[4]='denied';throw e;}finally{if(entry)remember();}
 }
 async function mockAdminImpl(body){
  const operation=body.split(/[ \n]/)[0],role=station.roles?.[actor]||'admin';
- const reads=['admin-audit','whoami','summary','overview','appearance-get','coin-policy-get','chart','periods','history','daily','report-range','slot-details','collection-log','adjustment-log','customer-labels','controller-labels','voucher-ledger','vouchers','voucher-plans','bonus-list','bonus-log','session-policy-list','session-policy-log','coin-terms'];
+ const reads=['admin-audit','whoami','summary','overview','appearance-get','coin-policy-get','chart','periods','history','daily','report-range','slot-details','collection-log','adjustment-log','customer-labels','controller-labels','voucher-ledger','vouchers','voucher-plans','bonus-list','bonus-log','session-policy-list','session-policy-log','coin-terms','scheduler-list','scheduler-info','scheduler-log'];
  const writes=['session-manage','customer-label-save','voucher','voucher-batch','voucher-policy-save','voucher-plan-issue'];
  demand(role==='admin'||reads.includes(operation)||(role==='operator'&&writes.includes(operation)),'This account does not have permission for that operation.');
 
@@ -91,10 +130,13 @@ async function mockAdminImpl(body){
  case 'usb-inventory':return 'category|node|vendor|product|driver|state\nserial|/dev/ttyUSB0|Prolific|USB-RS232 adapter|pl2303|present\nnetwork|eth2|Realtek|USB Ethernet|r8152|present';
  case 'gpio-inventory':return 'chip|line|name|state\ngpiochip0|16|coin-input|free\ngpiochip0|13|acceptor-enable|free\ngpiochip0|0|system-led|used';
  case 'media-capacity':return 'Full|65536|66060288|66060288';
+ case 'scheduler-info':return scheduleClock().join('|')+'|SIMULATED|1';
  case 'scheduler-list':return Object.entries(station.schedules||{}).map(([id,v])=>[id,...v].join('|')).join('\n');
- case 'scheduler-save':{const [,id,kind,minute,arg]=body.split(' ');demand(/^[A-Za-z0-9_-]{1,32}$/.test(id)&&/^(lamp_on|lamp_off|restart|reboot|firewall)$/.test(kind)&&/^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(minute),'Invalid schedule.');station.schedules??={};station.schedules[id]=[kind,minute,arg,1];remember();return 'Schedule saved in the offline preview.';}
- case 'scheduler-delete':delete (station.schedules||{})[a];remember();return 'Schedule deleted.';
- case 'scheduler-disable':if(station.schedules?.[a])station.schedules[a][3]=0;remember();return 'Schedule disabled.';
+ case 'scheduler-log':return (station.scheduleRuns||[]).slice(-100).reverse().map(r=>[r.day,new Date(r.stamp).toLocaleString(),r.id,r.kind,r.arg,r.state,r.affected,r.actor].join('|')).join('\n');
+ case 'scheduler-save':{const [,id,kind,minute,arg]=body.split(' ');demand(/^[A-Za-z0-9_-]{1,32}$/.test(id)&&/^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(minute),'Invalid schedule.');validateSchedule(kind,arg);priceScheduleConflict(id,kind,minute,arg);station.schedules??={};station.schedules[id]=[kind,minute,arg,1];station.scheduleActors??={};station.scheduleActors[id]=actor;remember();return 'Schedule saved. Daily simulated router-local time.';}
+ case 'scheduler-delete':delete (station.schedules||{})[a];remember();return 'Schedule deleted; its run history is retained.';
+ case 'scheduler-disable':case 'scheduler-enable':demand(station.schedules?.[a],'Rule not found.');if(op==='scheduler-enable'){const r=station.schedules[a];validateSchedule(r[0],r[2]);priceScheduleConflict(a,r[0],r[1],r[2]);}station.schedules[a][3]=op==='scheduler-enable'?1:0;remember();return 'Schedule state saved.';
+ case 'scheduler-run':return runSchedule(a);
  case 'admin-audit':return (station.adminAudit||[]).map(r=>r.join('|')).join('\n');
  case 'coin-terms':return ['default',...Object.keys(station.slots)].map(id=>[id,...coinTerms(id),id==='default'||station.coinTerms?.[id]?1:0].join('|')).join('\n');
  case 'coin-terms-save':case 'coin-terms-reset':{
@@ -185,13 +227,13 @@ async function mockAdminImpl(body){
  case 'network-info':return 'Offline preview: example guest bridge br-blaze at 12.6.20.1. Connect to a router to inspect its actual network and radios.';
  case 'migration-export':{
   demand(!coinWindow||coinWindow.done||coinWindow.expires<=Date.now(),'Finish coin collection first.');
-  const fields=['sales','vouchers','issued','voucherPolicies','voucherTerms','customerPolicies','customerPolicyLog','labels','controllerLabels','adjustments','transfers','coinTerms','plans','bonuses','bonusAwards','slotRates','seconds','cents','idle'];const data={};for(const key of fields)if(station[key]!==undefined)data[key]=structuredClone(station[key]);
+  const fields=['scheduleRuns','sales','vouchers','issued','voucherPolicies','voucherTerms','customerPolicies','customerPolicyLog','labels','controllerLabels','adjustments','transfers','coinTerms','plans','bonuses','bonusAwards','slotRates','seconds','cents','idle'];const data={};for(const key of fields)if(station[key]!==undefined)data[key]=structuredClone(station[key]);
   data.sessions=station.sessions.map(s=>({...s,held:left(s),end:0,ip:'0.0.0.0'}));
   return JSON.stringify({format:'blaze-preview-financial-v1',created:Date.now(),data});
  }
  case 'migration-review':{
   station.migrationReview=null;
-  demand(!station.sales.length&&!station.sessions.some(s=>left(s)>0)&&!Object.keys(station.vouchers).length&&!Object.keys(station.issued||{}).length,'Destination has financial records or credit. Use a fresh destination.');
+  demand(!station.sales.length&&!station.sessions.some(s=>left(s)>0)&&!Object.keys(station.vouchers).length&&!Object.keys(station.issued||{}).length&&!(station.adjustments||[]).length&&!(station.transfers||[]).length,'Destination has financial records or credit. Use a fresh destination.');
   let pack;try{pack=JSON.parse(body.slice(body.indexOf('\n')+1));}catch{throw Error('Invalid migration JSON.');}
   demand(pack.format==='blaze-preview-financial-v1'&&pack.data&&Array.isArray(pack.data.sessions)&&Array.isArray(pack.data.sales)&&pack.data.vouchers&&typeof pack.data.vouchers==='object','Choose a financial migration exported from this offline preview. Real router backups are handled only by the actual router.');
   const data=structuredClone(pack.data);demand(data.sessions.every(s=>/^([0-9a-f]{2}:){5}[0-9a-f]{2}$/.test(s.mac)&&Number.isSafeInteger(s.held)&&s.held>=0&&s.end===0),'Invalid customer balance.');
@@ -199,8 +241,10 @@ async function mockAdminImpl(body){
   return token+'\nCustomers: '+data.sessions.length+'; frozen credit seconds: '+data.sessions.reduce((n,s)=>n+s.held,0)+'\nSales: '+data.sales.length+'; total centavos: '+data.sales.reduce((n,s)=>n+s.cents,0)+'\nVouchers: '+Object.keys(data.vouchers).length+'\nOffline simulation; source router must stay off.';
  }
  case 'migration-apply':{
-  const review=station.migrationReview;demand(review&&review.token===a&&review.actor===actor&&review.expires>=Date.now(),'Review the migration again.');demand(b==='SOURCE-OFF','Confirm source shutdown.');demand(!station.sales.length&&!station.sessions.some(s=>left(s)>0)&&!Object.keys(station.vouchers).length&&!Object.keys(station.issued||{}).length,'Destination is no longer empty.');
-  for(const key of ['sessions','sales','vouchers','issued','voucherPolicies','voucherTerms','customerPolicies','customerPolicyLog','labels','controllerLabels','adjustments','transfers','coinTerms','plans','bonuses','bonusAwards','slotRates','seconds','cents','idle'])if(review.data[key]!==undefined)station[key]=review.data[key];
+  const review=station.migrationReview;demand(review&&review.token===a&&review.actor===actor&&review.expires>=Date.now(),'Review the migration again.');demand(b==='SOURCE-OFF','Confirm source shutdown.');demand(!station.sales.length&&!station.sessions.some(s=>left(s)>0)&&!Object.keys(station.vouchers).length&&!Object.keys(station.issued||{}).length&&!(station.adjustments||[]).length&&!(station.transfers||[]).length,'Destination is no longer empty.');
+  const destinationRuns=station.scheduleRuns||[];
+  for(const key of ['sessions','scheduleRuns','sales','vouchers','issued','voucherPolicies','voucherTerms','customerPolicies','customerPolicyLog','labels','controllerLabels','adjustments','transfers','coinTerms','plans','bonuses','bonusAwards','slotRates','seconds','cents','idle'])if(review.data[key]!==undefined)station[key]=review.data[key];
+  station.scheduleRuns=[...(station.scheduleRuns||[]),...destinationRuns.filter(r=>!(station.scheduleRuns||[]).some(s=>s.id===r.id&&s.day===r.day))];
   delete station.migrationReview;station.migrationStatus='completed: customer credit paused; source must stay offline';remember();return station.migrationStatus;
  }
  case 'migration-status':return station.migrationStatus||'No migration applied.';

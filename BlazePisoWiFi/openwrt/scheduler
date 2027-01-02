@@ -3,27 +3,143 @@ set -eu
 . /usr/lib/blazepiso/common
 op=${1:-list};shift || true
 cron=/etc/crontabs/root;begin='# BEGIN BLAZE PISOWIFI SCHEDULES';end='# END BLAZE PISOWIFI SCHEDULES'
+exec 8>"$BP_DATA/scheduler.lock";flock -x 8
+fail(){ echo "$*";exit 1; }
+clock(){ date '+%Y-%m-%d|%H:%M|%Z'; }
+available(){ command -v crond >/dev/null && [ -x /etc/init.d/cron ]; }
+scope_ok(){
+ [ "$1" = all ] || { slot_id "$1" && [ "$(db "SELECT count(*) FROM slot WHERE id='$1'")" = 1 ]; }
+}
+validate(){
+ case "$kind" in
+  free_time)
+   scope=${arg%:*};seconds=${arg#*:};[ "$arg" = "$scope:$seconds" ] && scope_ok "$scope" && uint "$seconds" 2592000 || fail 'Choose all guests or an existing controller and 1-2592000 seconds.';;
+  set_rate)
+   scope=${arg%%:*};rest=${arg#*:};seconds=${rest%%:*};cents=${rest#*:}
+   [ "$arg" = "$scope:$seconds:$cents" ] && { [ "$scope" = default ] || scope_ok "$scope"; } && [ "$scope" != all ] && uint "$seconds" 86400 && uint "$cents" 100000 || fail 'Choose station/default or a controller, whole seconds and whole centavos.';;
+  reset_rate) scope_ok "$arg" && [ "$arg" != all ] || fail 'Choose an existing controller.';;
+  lamp_on|lamp_off) scope_ok "$arg" && [ "$arg" != all ] && [ -f "$BP_DATA/remote/$arg" ] || fail 'Choose a paired remote lamp controller.';;
+  restart|reboot|firewall) [ "$arg" = - ] && command -v setsid >/dev/null || fail 'Detached service control is unavailable.';;
+  *)fail 'Unsupported scheduled action.';;
+ esac
+}
+price_conflict(){
+ case "$kind" in set_rate)target_scope=${arg%%:*};;reset_rate)target_scope=$arg;;*)return;;esac
+ [ "$(db "SELECT count(*) FROM schedule WHERE id!='$id' AND enabled=1 AND minute='$minute' AND ((kind='set_rate' AND substr(argument,1,instr(argument,':')-1)='$target_scope') OR (kind='reset_rate' AND argument='$target_scope'))")" = 0 ] || fail 'Another enabled price rule targets this scope in the same minute. Choose another time or disable it first.'
+}
 write_cron(){
+ cron_rows=$(db 'SELECT id,minute FROM schedule WHERE enabled=1 ORDER BY id') || return 1
+ [ -n "$cron_rows" ] || [ -f "$cron" ] || return 0
+ available || { echo 'Native OpenWrt cron is unavailable.';return 1; }
  mkdir -p /etc/crontabs
- old=$(mktemp "$BP_DATA/cron.XXXXXX");new=$(mktemp "$BP_DATA/cron.XXXXXX")
- [ -f "$cron" ] && sed "/$begin/,/$end/d" "$cron" > "$old" || :
- { cat "$old";echo "$begin";db "SELECT minute,kind,argument FROM schedule WHERE enabled=1 ORDER BY id" | while IFS='|' read -r minute kind arg;do
-   valid "$minute" '^([01][0-9]|2[0-3]):[0-5][0-9]$' || continue
-   hh=${minute%:*};mm=${minute#*:}
-   case "$kind" in
-    lamp_on|lamp_off) slot_id "$arg" || continue;state=1;[ "$kind" = lamp_off ] && state=0;printf '%s %s * * * printf "%%s\\n" %s > %s/remote/%s.lamp\n' "$mm" "$hh" "$state" "$BP_DATA" "$arg";;
-    restart) printf '%s %s * * * /etc/init.d/blazepiso restart >/dev/null 2>&1\n' "$mm" "$hh";;
-    reboot) printf '%s %s * * * /sbin/reboot >/dev/null 2>&1\n' "$mm" "$hh";;
-    firewall) printf '%s %s * * * %s/gate >/dev/null 2>&1\n' "$mm" "$hh" "$BP_HOME";;
-   esac
-  done;echo "$end"; } > "$new"
- mv "$new" "$cron";rm -f "$old";killall -HUP crond 2>/dev/null || true
+ cron_tmp=$(mktemp /etc/crontabs/.blaze.XXXXXX) || return 1
+ {
+  [ ! -f "$cron" ] || sed "/$begin/,/$end/d" "$cron"
+  echo "$begin"
+  printf '%s\n' "$cron_rows" | while IFS='|' read -r cron_id cron_minute;do
+   slot_id "$cron_id" && valid "$cron_minute" '^([01][0-9]|2[0-3]):[0-5][0-9]$' || continue
+   printf '%s %s * * * /bin/sh %s/scheduler run %s >/dev/null 2>&1 || logger -t blazepiso-scheduler rule_%s_failed\n' "${cron_minute#*:}" "${cron_minute%:*}" "$BP_HOME" "$cron_id" "$cron_id"
+  done
+  echo "$end"
+ } > "$cron_tmp" || { rm -f "$cron_tmp";return 1; }
+ chmod 600 "$cron_tmp";mv "$cron_tmp" "$cron"
+ /etc/init.d/cron enable && /etc/init.d/cron reload
 }
 case "$op" in
- refresh) write_cron;;
+ info) printf '%s|%s\n' "$(clock)" "$(available && echo 1 || echo 0)";;
  list) db 'SELECT id,kind,minute,argument,enabled FROM schedule ORDER BY id';;
- save) [ "$#" = 4 ] || exit 1;id=$1;kind=$2;minute=$3;arg=$4;valid "$id" '^[A-Za-z0-9_-]{1,32}$';valid "$kind" '^(lamp_on|lamp_off|restart|reboot|firewall)$';valid "$minute" '^([01][0-9]|2[0-3]):[0-5][0-9]$';[ "$kind" = lamp_on ] || [ "$kind" = lamp_off ] || arg=-;[ "$arg" = - ] || { slot_id "$arg" || exit 1; };actor=${REMOTE_USER:-admin};valid "$actor" '^[A-Za-z0-9_.-]{1,32}$' || actor=admin;db "INSERT INTO schedule(id,kind,minute,argument,enabled,actor,stamp) VALUES('$id','$kind','$minute','$arg',1,'$actor',unixepoch()) ON CONFLICT(id) DO UPDATE SET kind=excluded.kind,minute=excluded.minute,argument=excluded.argument,enabled=1,actor=excluded.actor,stamp=excluded.stamp";write_cron;echo Saved;;
- delete) [ "$#" = 1 ] || exit 1;valid "$1" '^[A-Za-z0-9_-]{1,32}$';db "DELETE FROM schedule WHERE id='$1'";write_cron;echo Deleted;;
- disable) [ "$#" = 1 ] || exit 1;valid "$1" '^[A-Za-z0-9_-]{1,32}$';db "UPDATE schedule SET enabled=0 WHERE id='$1'";write_cron;echo Disabled;;
- *) exit 1;;
+ log) db "SELECT day,datetime(stamp,'unixepoch','localtime'),id,kind,argument,state,affected,actor FROM schedule_run ORDER BY stamp DESC,id LIMIT 100";;
+ refresh) write_cron;;
+ save|delete|disable|enable)
+  id=${1:-};slot_id "$id" || fail 'Use 1-32 letters, digits, - or _ for the rule name.'
+  previous=$(db "SELECT quote(id)||','||quote(kind)||','||quote(minute)||','||quote(argument)||','||enabled||','||quote(actor)||','||stamp FROM schedule WHERE id='$id'")
+  if [ "$op" = save ];then
+   [ "$#" = 4 ] || exit 1;kind=$2;minute=$3;arg=$4
+   valid "$minute" '^([01][0-9]|2[0-3]):[0-5][0-9]$' || fail 'Use a local time in HH:MM format.'
+   validate;price_conflict
+   actor=${REMOTE_USER:-admin};valid "$actor" '^[A-Za-z0-9_.-]{1,32}$' || exit 1
+   db "INSERT INTO schedule VALUES('$id','$kind','$minute','$arg',1,'$actor',unixepoch()) ON CONFLICT(id) DO UPDATE SET kind=excluded.kind,minute=excluded.minute,argument=excluded.argument,enabled=1,actor=excluded.actor,stamp=excluded.stamp;"
+  else
+   [ "$#" = 1 ] || exit 1
+   if [ "$op" = enable ];then
+    row=$(db "SELECT kind,minute,argument FROM schedule WHERE id='$id'")
+    [ -n "$row" ] || fail 'Rule not found.'
+    IFS='|' read -r kind minute arg <<EOF
+$row
+EOF
+    validate;price_conflict
+   fi
+   case "$op" in delete)db "DELETE FROM schedule WHERE id='$id'";;disable)db "UPDATE schedule SET enabled=0 WHERE id='$id'";;enable)db "UPDATE schedule SET enabled=1 WHERE id='$id'";;esac
+  fi
+  if ! write_cron;then
+   db "BEGIN IMMEDIATE;DELETE FROM schedule WHERE id='$id';$(test -z "$previous" || printf 'INSERT INTO schedule VALUES(%s);' "$previous")COMMIT;"
+   write_cron >/dev/null 2>&1 || true
+   fail 'Cron update failed; the rule change was restored. Check native cron and writable storage.'
+  fi
+  echo 'Schedule saved. Daily router-local time; missed executions are not replayed.';;
+ run)
+  [ "$#" = 1 ] && slot_id "$1" || exit 1;id=$1
+  row=$(db "SELECT kind,minute,argument,enabled,actor FROM schedule WHERE id='$id'")
+  [ -n "$row" ] || fail 'Rule not found.'
+  IFS='|' read -r kind minute arg enabled actor <<EOF
+$row
+EOF
+  [ "$enabled" = 1 ] || fail 'Rule is disabled.'
+  valid "$actor" '^[A-Za-z0-9_.-]{1,32}$' || exit 1
+  validate
+  now=$(clock);day=${now%%|*};rest=${now#*|};due=${rest%%|*}
+  [ "${day%%-*}" -ge 2024 ] && [ "$due" = "$minute" ] || fail 'This rule is not due in the current router-local minute. Check its clock/timezone.'
+  if [ "$kind" = free_time ];then
+   recipients='';seen=' '
+   neighbors=$(guest_neighbors) || fail 'Could not inspect guest devices.'
+   if [ "$scope" != all ];then
+    vid=$(uci -q get blazepiso.vendo_$scope.vlan || true)
+    if [ -n "$vid" ] && [ "$(uci -q get network.bpn$vid.blaze_subnet || true)" = 1 ];then
+     dev=$(uci -q get network.bpn$vid.device);valid "$dev" '^[A-Za-z0-9_.-]{1,15}$' || exit 1
+     neighbors=$(ip neigh show dev "$dev") || exit 1
+    fi
+   fi
+   rows=$(printf '%s\n' "$neighbors" | awk '$NF ~ /^(REACHABLE|DELAY|PROBE)$/ {for(i=1;i<NF;i++)if($i=="lladdr")print tolower($(i+1))"|"$1}' | sort -u)
+   while IFS='|' read -r mac ip;do
+    [ -n "$mac" ] || continue;mac_ok "$mac" && ip_ok "$ip" || continue
+    case "$seen" in *" $mac "*)continue;;esac
+    if [ "$scope" != all ];then sh "$BP_HOME/vendo-network" check "$scope" "$mac" || continue;fi
+    seen="$seen$mac ";recipients="$recipients INSERT OR IGNORE INTO recipients VALUES('$mac','$ip');"
+   done <<EOF
+$rows
+EOF
+   change="CREATE TEMP TABLE recipients(owner TEXT PRIMARY KEY,ip TEXT);$recipients
+    DELETE FROM recipients WHERE EXISTS(SELECT 1 FROM mac_policy p WHERE p.mac=recipients.owner AND p.action='block')
+     OR EXISTS(SELECT 1 FROM slot s WHERE s.owner=recipients.owner AND s.until_at>=unixepoch()-8)
+     OR EXISTS(SELECT 1 FROM session_policy p WHERE p.owner=recipients.owner AND ((p.valid_until>0 AND p.valid_until<=unixepoch()) OR (p.quota_bytes>0 AND p.used_bytes>=p.quota_bytes)));
+    INSERT INTO operator_adjustment(owner,seconds,actor,stamp) SELECT owner,$seconds,'schedule:$id',unixepoch() FROM recipients WHERE EXISTS(SELECT 1 FROM fire);
+    INSERT INTO session(owner,ip,until_at,paused) SELECT owner,ip,unixepoch()+$seconds,0 FROM recipients WHERE EXISTS(SELECT 1 FROM fire)
+     ON CONFLICT(owner) DO UPDATE SET ip=excluded.ip,until_at=CASE WHEN paused>0 THEN 0 ELSE max(until_at,unixepoch())+$seconds END,paused=CASE WHEN paused>0 THEN paused+$seconds ELSE 0 END;
+    UPDATE schedule_run SET affected=(SELECT count(*) FROM recipients),state='applied' WHERE id='$id' AND day='$day' AND EXISTS(SELECT 1 FROM fire);"
+  elif [ "$kind" = set_rate ];then
+   if [ "$scope" = default ];then change="UPDATE rate SET seconds=$seconds,cents=$cents WHERE id=1 AND EXISTS(SELECT 1 FROM fire);"
+   else change="INSERT INTO slot_rate SELECT '$scope',$seconds,$cents WHERE EXISTS(SELECT 1 FROM fire) ON CONFLICT(slot) DO UPDATE SET seconds=excluded.seconds,cents=excluded.cents;";fi
+   change="$change UPDATE schedule_run SET state='applied',affected=1 WHERE id='$id' AND day='$day' AND EXISTS(SELECT 1 FROM fire);"
+  elif [ "$kind" = reset_rate ];then
+   change="DELETE FROM slot_rate WHERE slot='$arg' AND EXISTS(SELECT 1 FROM fire);UPDATE schedule_run SET state='applied',affected=changes() WHERE id='$id' AND day='$day' AND EXISTS(SELECT 1 FROM fire);"
+  else change='';fi
+  result=$(db "BEGIN IMMEDIATE;
+   CREATE TEMP TABLE fire AS SELECT 1 FROM schedule WHERE id='$id' AND enabled=1 AND kind='$kind' AND minute='$minute' AND argument='$arg' AND NOT EXISTS(SELECT 1 FROM schedule_run WHERE id='$id' AND day='$day');
+   INSERT INTO schedule_run SELECT '$id','$day','$kind','$arg',unixepoch(),'queued',0,'$actor' FROM fire;
+   $change SELECT count(*) FROM fire;COMMIT;")
+  [ "$result" = 1 ] || { echo 'No change: this rule already ran today, or its configuration changed.';exit; }
+  case "$kind" in
+   free_time|set_rate|reset_rate)echo 'Scheduled action applied once for this local day.';;
+   lamp_on|lamp_off)
+    state=1;[ "$kind" != lamp_off ] || state=0
+    tmp=$(mktemp "$BP_DATA/remote/.lamp.XXXXXX");printf '%s\n' "$state" > "$tmp";mv "$tmp" "$BP_DATA/remote/$arg.lamp"
+    [ ! -f "$BP_DATA/remote/$arg.schedule" ] || { read -r enabled on off < "$BP_DATA/remote/$arg.schedule";printf '0 %s %s\n' "$on" "$off" > "$BP_DATA/remote/$arg.schedule"; }
+    db "UPDATE schedule_run SET state='applied',affected=1 WHERE id='$id' AND day='$day';";echo 'Lamp state applied.';;
+   *)
+    db "UPDATE schedule_run SET state='dispatched' WHERE id='$id' AND day='$day';"
+    if [ "$kind" = reboot ];then cmd='/sbin/reboot';else cmd='/etc/init.d/blazepiso restart';fi
+    setsid sh -c "sleep 2;$cmd" 8>&- </dev/null >/dev/null 2>&1 &
+    echo 'Maintenance dispatched once. Dispatched does not certify completion.';;
+  esac;;
+ *)exit 1;;
 esac

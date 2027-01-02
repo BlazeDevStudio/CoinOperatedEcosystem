@@ -12,6 +12,9 @@ start_instance() {
 }
 start_service() {
  lib=/usr/lib/blazepiso
+ if [ -f "$lib/scheduler" ] && [ "$(sqlite3 /etc/blazepiso/ledger.db 'SELECT count(*) FROM schedule WHERE enabled=1')" -gt 0 ];then
+  sh "$lib/scheduler" refresh || logger -t blazepiso 'Scheduler cron refresh failed; inspect native cron'
+ fi
  address=$(uci -q get network.bpz.ipaddr) || return 1
  sh "$lib/bandwidth" || logger -t blazepiso "Bandwidth limiter unavailable"
  start_instance gate "$lib/gate"

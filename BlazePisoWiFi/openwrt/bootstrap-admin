@@ -1,0 +1,20 @@
+#!/bin/sh
+# Receive the verified SSH password over stdin; retain only its salted verifier.
+set -eu
+export LC_ALL=C
+. "${BP_HOME:-/usr/lib/blazepiso}/common"
+IFS= read -r password || exit 1
+mkdir -p "$BP_DATA/web"
+exec 9>"$BP_DATA/web/accounts.lock";flock -x 9
+if [ -e "$BP_DATA/web/realm" ];then
+ unset password
+ echo 'Existing web accounts preserved. Manage credentials in Accounts.';exit
+fi
+[ "${#password}" -ge 1 ] && [ "${#password}" -le 128 ] || { unset password;echo 'A fresh web login needs a nonempty SSH password of at most 128 bytes.';exit 1; }
+hash=$(printf '%s\n' "$password" | openssl passwd -6 -stdin)
+unset password
+valid "$hash" '^\$6\$[./0-9A-Za-z]{1,16}\$[./0-9A-Za-z]{86}$' || exit 1
+tmp=$(mktemp "$BP_HOME/bootstrap.XXXXXX");trap 'rm -f "$tmp"' EXIT
+printf '%s\n' "$hash" > "$tmp";chmod 600 "$tmp";mv "$tmp" "$BP_HOME/initial-admin.hash"
+rm -f "$BP_DATA/web/password"
+echo 'Initial web username: admin. Password matches the SSH password supplied to this installation. Change it in Accounts.'

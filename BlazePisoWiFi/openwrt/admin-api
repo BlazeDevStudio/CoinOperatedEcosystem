@@ -15,7 +15,7 @@ read_post 33554432 || deny
 op=$(printf '%s\n' "$body" | head -n1);op=${op%% *}
 audit_op=$op
 if [ "$op" = accounts ];then audit_op=$(printf '%s\n' "$body" | head -n1 | tr ' ' '-');fi
-case "$audit_op" in media-save|media-delete|domain-save|domain-delete|transfer-apply|accounts-add|accounts-edit|accounts-remove|accounts-role|themes-save|themes-delete|net-apply|net-confirm|net-rollback|coin-terms-save|coin-terms-reset|session-policy-save|session-policy-reset|system-action|restore-apply|bonus-save|bonus-delete|voucher-plan-save|voucher-plan-delete|voucher-plan-issue|slot-rate-save|slot-rate-reset|customer-label-save|controller-label-save|voucher-policy-save|appearance-save|coin-policy-save|session-manage|voucher-batch|lamp-save|system-save|publish|rate|revoke|voucher|remote-lamp|remote-approve|remote-save|map-slot|serial-reset|bandwidth|slot-delete|scheduler-save|scheduler-delete|scheduler-disable)
+case "$audit_op" in media-save|media-delete|domain-save|domain-delete|transfer-apply|accounts-add|accounts-edit|accounts-remove|accounts-role|themes-save|themes-delete|net-apply|net-confirm|net-rollback|coin-terms-save|coin-terms-reset|session-policy-save|session-policy-reset|system-action|restore-apply|bonus-save|bonus-delete|voucher-plan-save|voucher-plan-delete|voucher-plan-issue|slot-rate-save|slot-rate-reset|customer-label-save|controller-label-save|voucher-policy-save|appearance-save|coin-policy-save|session-manage|voucher-batch|lamp-save|system-save|publish|rate|revoke|voucher|remote-lamp|remote-approve|remote-save|map-slot|serial-reset|bandwidth|slot-delete|scheduler-save|scheduler-delete|scheduler-disable|scheduler-enable|scheduler-run)
  BP_AUDIT_ID=$(sh "$BP_HOME/admin-audit" begin "$audit_op") || deny 'Could not record this administrative request. Check writable storage.'
  valid "$BP_AUDIT_ID" '^[1-9][0-9]{0,15}$' || deny
  export BP_AUDIT_ID;trap 'audit_finish interrupted' EXIT;;esac
@@ -52,7 +52,8 @@ case "${1:-}" in
  media-capacity) r=$(sh "$BP_HOME/media-capacity") || deny;reply "$r";;
  gpio-inventory) r=$(sh "$BP_HOME/gpio-inventory") || deny;reply "$r";;
  slot-delete) [ "$#" = 2 ] || deny;r=$(sh "$BP_HOME/slot-delete" "$2" 2>&1) || deny "${r:-Slot removal failed}";reply "$r";;
- scheduler-list|scheduler-save|scheduler-delete|scheduler-disable)
+ scheduler-list|scheduler-info|scheduler-log|scheduler-save|scheduler-delete|scheduler-disable|scheduler-enable|scheduler-run)
+  [ -f "$BP_HOME/scheduler" ] || deny 'The daily scheduler requires Lite or Full.'
   op=${1#scheduler-};shift;r=$(sh "$BP_HOME/scheduler" "$op" "$@" 2>&1) || deny "${r:-Scheduler operation failed}";reply "$r";;
  admin-audit) r=$(sh "$BP_HOME/admin-audit" list) || deny;reply "$r";;
  coin-terms|coin-terms-save|coin-terms-reset) r=$(sh "$BP_HOME/plan-terms" "$@" 2>&1) || deny "${r:-Invalid purchase terms}";reply "$r";;
