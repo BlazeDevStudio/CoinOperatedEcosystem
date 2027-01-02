@@ -5,6 +5,10 @@ identity || deny 'Connect to the guest network'
 read_post || deny
 IFS=' '; set -- $body
 unset IFS
+# Only imported identities have this placeholder; bind them to a currently
+# observed guest neighbour before showing/resuming their restored balance.
+case "${1:-}" in status|resume)
+ db "UPDATE session SET ip='$REMOTE_ADDR' WHERE owner='$mac' AND ip='0.0.0.0'" || deny;;esac
 case "${1:-}" in
  session-policy) reply "$(sh "$BP_HOME/session-policy" get "$mac")";;
  promotions)
@@ -48,7 +52,7 @@ case "${1:-}" in
  pause) db "UPDATE session SET paused=until_at-unixepoch(),until_at=0 WHERE owner='$mac' AND ip='$REMOTE_ADDR' AND until_at>unixepoch()" || deny; reply Paused;;
  resume) eligibility=$(sh "$BP_HOME/session-policy" check "$mac") || deny "$eligibility"
    db "UPDATE session SET until_at=unixepoch()+paused,paused=0 WHERE owner='$mac' AND ip='$REMOTE_ADDR' AND paused>0" || deny; reply Resumed;;
- redeem) [ "$(cat "$BP_HOME/edition")" = Full ] && hex32 "${2:-}" || deny
+ redeem) [ "$(cat "$BP_HOME/edition")" = Full ] && voucher_code "${2:-}" || deny
    terms=$(db "SELECT validity,quota FROM voucher_terms WHERE code='$2'") || deny
    eligibility=$(sh "$BP_HOME/session-policy" check "$mac" "${terms%|*}" "${terms#*|}") || deny "$eligibility"
    grant=$(db "BEGIN IMMEDIATE; INSERT INTO session SELECT '$mac','$REMOTE_ADDR',unixepoch()+seconds,0 FROM voucher WHERE code='$2' AND used IS NULL AND NOT EXISTS(SELECT 1 FROM voucher_policy p WHERE p.code=voucher.code AND (p.revoked=1 OR (p.expires>0 AND p.expires<=unixepoch()))) ON CONFLICT(owner) DO UPDATE SET ip=excluded.ip,until_at=max(session.until_at,unixepoch())+session.paused+excluded.until_at-unixepoch(),paused=0; UPDATE voucher SET used='$mac' WHERE code='$2' AND used IS NULL AND NOT EXISTS(SELECT 1 FROM voucher_policy p WHERE p.code=voucher.code AND (p.revoked=1 OR (p.expires>0 AND p.expires<=unixepoch()))); SELECT changes(); COMMIT;") || deny

@@ -20,6 +20,10 @@ case "$audit_op" in media-save|media-delete|domain-save|domain-delete|transfer-a
  valid "$BP_AUDIT_ID" '^[1-9][0-9]{0,15}$' || deny
  export BP_AUDIT_ID;trap 'audit_finish interrupted' EXIT;;esac
 sh "$BP_HOME/access-policy" "$op" || deny 'This account does not have permission for that operation.'
+case "$body" in 'migration-review
+'*)
+ r=$(printf '%s' "${body#*
+}" | sh "$BP_HOME/migration" review 2>&1) || deny "${r:-Invalid migration file}";reply "$r";;esac
 case "$body" in accounts|'accounts '*) printf '%s\n' "$body" | sh "$BP_HOME/accounts";exit;;esac
 case "$body" in 'media-save '*)
  name=$(printf '%s\n' "$body" | head -n1);name=${name#media-save }
@@ -35,6 +39,7 @@ case "$body" in 'net-review '*)
 IFS=' '; set -- $body
 full() { [ "$(cat "$BP_HOME/edition")" = Full ] || deny 'Full edition required'; }
 case "${1:-}" in
+ migration-export|migration-apply|migration-status) op=${1#migration-};shift;r=$(sh "$BP_HOME/migration" "$op" "$@" 2>&1) || deny "${r:-Migration failed}";reply "$r";;
  media-list|media-load|media-delete) op=${1#media-};shift;r=$(sh "$BP_HOME/media-library" "$op" "$@" 2>&1) || deny "${r:-Media operation failed}";reply "$r";;
  domain-list|domain-save|domain-delete) op=${1#domain-};shift;r=$(sh "$BP_HOME/domain-rules" "$op" "$@" 2>&1) || deny "${r:-Domain operation failed}";reply "$r";;
  transfer-candidates|transfer-review|transfer-apply|transfer-history) op=${1#transfer-};shift;r=$(sh "$BP_HOME/session-transfer" "$op" "$@" 2>&1) || deny "${r:-Transfer failed}";reply "$r";;
@@ -102,7 +107,7 @@ case "${1:-}" in
    [ "$#" -eq 4 ] && valid "$4" '^[0-9]{1,16}$' || deny
    case "$2" in all) status=1;; used) status="state='Used'";; unused) status="state='Unused'";; revoked) status="state='Revoked'";; expired) status="state='Expired'";; *) deny;; esac
    prefix=$3; [ "$prefix" != - ] || prefix=''
-   [ -z "$prefix" ] || valid "$prefix" '^[a-f0-9]{1,32}$' || deny
+   [ -z "$prefix" ] || valid "$prefix" '^[A-Za-z0-9]{1,64}$' || deny
    r=$(db "WITH inventory AS (SELECT v.rowid AS seq,v.code,v.seconds,CASE WHEN v.used IS NOT NULL THEN 'Used' WHEN p.revoked=1 THEN 'Revoked' WHEN p.expires>0 AND p.expires<=unixepoch() THEN 'Expired' ELSE 'Unused' END AS state FROM voucher v LEFT JOIN voucher_policy p ON p.code=v.code) SELECT seq,code,seconds,state FROM inventory WHERE ($status) AND code LIKE '$prefix%' AND ($4=0 OR seq<$4) ORDER BY seq DESC LIMIT 51") || deny
    reply "$r";;
  history) full; r=$(db "SELECT datetime(stamp,'unixepoch'),slot,pulses,cents,seconds FROM receipt ORDER BY seq DESC LIMIT 200") || deny; reply "$r";;

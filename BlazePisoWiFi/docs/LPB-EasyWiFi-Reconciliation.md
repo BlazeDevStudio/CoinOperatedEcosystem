@@ -118,3 +118,8 @@ Reusable media now has persistent upload/list/load/delete operations in Lite/Ful
 VLAN creation on an existing unfiltered bridge no longer requires an initial conversion. Review explains that all member cable ports carry the tagged VLAN. Native tests and browser tests cover create/delete/recreate VLAN20, alongside existing confirmation/rollback checks. Per-port isolation still uses the advanced workflow.
 
 Offline dependency bundles now cover the three documented release/architecture profiles. Native APK and OPKG simulations passed without installation; actual flash-space and installation acceptance remain owner tests. Remaining gaps include fair-queue shaping, remote monitoring, dashboard software updates, hardware shutdown, financial disaster recovery and unsupported proprietary theme functions. Full reference parity is not claimed.
+
+
+## Lab.28 financial migration
+
+Added a real data-only customer/sales/voucher migration for a fresh destination, including preview modelling. Remaining purchased time is frozen as paused credit, historical receipt identities and used-voucher state are retained, and the destination hardware/accounts/network remain local. Empty-destination checks, review ownership/expiry, private staging, a saved recovery ledger and a common ledger lock protect the swap. It does not merge operating stores, synchronize live routers or implement general disaster recovery. Short-code voucher redemption/management now matches batch generation. Larger requested identity, scheduling, GPIO and unit-selector gaps remain open.

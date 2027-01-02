@@ -60,7 +60,7 @@ case "$op" in
   [ "$(cat "$BP_HOME/edition")" = Full ] || exit 1
   db "SELECT v.code,v.seconds,CASE WHEN v.used IS NOT NULL THEN 'Used' WHEN p.revoked=1 THEN 'Revoked' WHEN p.expires>0 AND p.expires<=unixepoch() THEN 'Expired' ELSE 'Unused' END,coalesce(v.used,''),coalesce(p.expires,0),coalesce(p.face_cents,0),coalesce(t.validity,0),coalesce(t.quota,0) FROM voucher v LEFT JOIN voucher_policy p ON p.code=v.code LEFT JOIN voucher_terms t ON t.code=v.code ORDER BY v.rowid DESC LIMIT 500";;
  voucher-policy-save)
-  [ "$(cat "$BP_HOME/edition")" = Full ] && [ "$#" = 4 ] && hex32 "$1" || exit 1
+  [ "$(cat "$BP_HOME/edition")" = Full ] && [ "$#" = 4 ] && voucher_code "$1" || exit 1
   code=$1;days=$2;cents=$3;revoked=$4
   keep=0;[ "$days" != keep ] || { keep=1;days=0; }
   for spec in "$days:3650" "$cents:10000000";do n=${spec%:*};[ "$n" = 0 ] || uint "$n" "${spec#*:}" || exit 1;done

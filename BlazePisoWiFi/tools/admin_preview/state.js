@@ -66,7 +66,7 @@ async function mockAdminImpl(body){
  if(body.startsWith('themes-')){station.themes??={};const [head,...rest]=body.split('\n'),[op,name]=head.split(' ');if(op==='themes-list')return Object.keys(station.themes).join('\n');if(!/^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$/.test(name||''))throw Error('Invalid theme name');if(op==='themes-load'){if(!Object.hasOwn(station.themes,name))throw Error('Theme unavailable');return JSON.stringify(station.themes[name]);}if(op==='themes-delete'){delete station.themes[name];remember();return 'Saved theme deleted.';}if(op==='themes-save'){if(!Object.hasOwn(station.themes,name)&&Object.keys(station.themes).length>=3)throw Error('Keep up to three themes.');const draft=JSON.parse(rest.join('\n'));const all={...station.themes,[name]:draft};if(new TextEncoder().encode(JSON.stringify(all)).length>393216)throw Error('Theme library limit is 384 KiB.');station.themes=all;remember();return 'Theme saved. Publish separately.';}}
 
  if(body.startsWith('net-'))return mockNetwork(body);
- const [op,a,b]=body.split(' ');
+ const [op,a,b]=body.replace(/^migration-review\n/,'migration-review ').split(' ');
  if(body==='accounts'||body.startsWith('accounts '))return changeAccount(body);
  switch(op){
  case 'domain-list':return (station.domains||[]).map(r=>[r.name,r.mode,r.enabled,r.addresses.join(','),r.stamp].join('|')).join('\n');
@@ -137,7 +137,7 @@ async function mockAdminImpl(body){
  }
  case 'voucher-ledger':return Object.entries(station.issued||{}).reverse().slice(0,500).map(([code,v])=>{const p=station.voucherPolicies?.[code]||{};return [code,v.seconds,v.status==='Used'?'Used':p.revoked?'Revoked':p.expires&&p.expires*1000<=Date.now()?'Expired':'Unused',v.used||'',p.expires||0,p.cents||0,...(station.voucherTerms?.[code]||[0,0])].join('|');}).join('\n');
  case 'voucher-policy-save':{
-  demand(/^[a-f0-9]{32}$/.test(a)&&station.issued?.[a]?.status==='Unused','Only an existing unused voucher can be changed.');
+  demand(/^[A-Za-z0-9]{3,64}$/.test(a)&&station.issued?.[a]?.status==='Unused','Only an existing unused voucher can be changed.');
   const [,code,days,cents,revoked]=body.split(' ');demand(['0','1'].includes(revoked),'Invalid revoked flag');
   const price=num(cents,0,10000000),deadline=days==='keep'?(station.voucherPolicies?.[code]?.expires||0):num(days,0,3650)?Math.floor(Date.now()/1000)+Number(days)*86400:0;
   station.voucherPolicies??={};station.voucherPolicies[code]={expires:deadline,cents:price,revoked:revoked==='1'};break;
@@ -183,6 +183,27 @@ async function mockAdminImpl(body){
  case 'verify-services':return station.demoServiceFailure?'OFFLINE SIMULATION: customer HTTP listener unavailable.':'OFFLINE SIMULATION: captive DNAT, customer portal and authenticated admin checks passed. No router was contacted.';
  case 'network-diagnostics':return 'OFFLINE SIMULATION - no hardware measured\n'+JSON.stringify({interfaces:station.network.interfaces,vlans:station.network.vlans,devices:station.network.devices,free_overlay_kib:8820,uart:'ttyS0 reserved: system console'},null,2);
  case 'network-info':return 'Offline preview: example guest bridge br-blaze at 12.6.20.1. Connect to a router to inspect its actual network and radios.';
+ case 'migration-export':{
+  demand(!coinWindow||coinWindow.done||coinWindow.expires<=Date.now(),'Finish coin collection first.');
+  const fields=['sales','vouchers','issued','voucherPolicies','voucherTerms','customerPolicies','customerPolicyLog','labels','controllerLabels','adjustments','transfers','coinTerms','plans','bonuses','bonusAwards','slotRates','seconds','cents','idle'];const data={};for(const key of fields)if(station[key]!==undefined)data[key]=structuredClone(station[key]);
+  data.sessions=station.sessions.map(s=>({...s,held:left(s),end:0,ip:'0.0.0.0'}));
+  return JSON.stringify({format:'blaze-preview-financial-v1',created:Date.now(),data});
+ }
+ case 'migration-review':{
+  station.migrationReview=null;
+  demand(!station.sales.length&&!station.sessions.some(s=>left(s)>0)&&!Object.keys(station.vouchers).length&&!Object.keys(station.issued||{}).length,'Destination has financial records or credit. Use a fresh destination.');
+  let pack;try{pack=JSON.parse(body.slice(body.indexOf('\n')+1));}catch{throw Error('Invalid migration JSON.');}
+  demand(pack.format==='blaze-preview-financial-v1'&&pack.data&&Array.isArray(pack.data.sessions)&&Array.isArray(pack.data.sales)&&pack.data.vouchers&&typeof pack.data.vouchers==='object','Choose a financial migration exported from this offline preview. Real router backups are handled only by the actual router.');
+  const data=structuredClone(pack.data);demand(data.sessions.every(s=>/^([0-9a-f]{2}:){5}[0-9a-f]{2}$/.test(s.mac)&&Number.isSafeInteger(s.held)&&s.held>=0&&s.end===0),'Invalid customer balance.');
+  const token=crypto.randomUUID().replaceAll('-','');station.migrationReview={token,actor,data,expires:Date.now()+300000};
+  return token+'\nCustomers: '+data.sessions.length+'; frozen credit seconds: '+data.sessions.reduce((n,s)=>n+s.held,0)+'\nSales: '+data.sales.length+'; total centavos: '+data.sales.reduce((n,s)=>n+s.cents,0)+'\nVouchers: '+Object.keys(data.vouchers).length+'\nOffline simulation; source router must stay off.';
+ }
+ case 'migration-apply':{
+  const review=station.migrationReview;demand(review&&review.token===a&&review.actor===actor&&review.expires>=Date.now(),'Review the migration again.');demand(b==='SOURCE-OFF','Confirm source shutdown.');demand(!station.sales.length&&!station.sessions.some(s=>left(s)>0)&&!Object.keys(station.vouchers).length&&!Object.keys(station.issued||{}).length,'Destination is no longer empty.');
+  for(const key of ['sessions','sales','vouchers','issued','voucherPolicies','voucherTerms','customerPolicies','customerPolicyLog','labels','controllerLabels','adjustments','transfers','coinTerms','plans','bonuses','bonusAwards','slotRates','seconds','cents','idle'])if(review.data[key]!==undefined)station[key]=review.data[key];
+  delete station.migrationReview;station.migrationStatus='completed: customer credit paused; source must stay offline';remember();return station.migrationStatus;
+ }
+ case 'migration-status':return station.migrationStatus||'No migration applied.';
  case 'backup-export':return btoa(unescape(encodeURIComponent(JSON.stringify(mockBackup()))));
  case 'restore-review':{
   let data;try{data=JSON.parse(decodeURIComponent(escape(atob(a))));}catch{throw Error('Choose a preview settings JSON exported from this offline dashboard.');}

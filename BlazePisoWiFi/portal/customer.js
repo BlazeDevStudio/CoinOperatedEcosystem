@@ -200,3 +200,5 @@ setInterval(()=>{
   byId('time').textContent=Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0');
   lpb?.tick();
 },250);
+
+if (byId('code')) byId('code').maxLength=64;

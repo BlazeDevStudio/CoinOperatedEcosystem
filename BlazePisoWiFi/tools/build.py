@@ -18,7 +18,7 @@ def package(edition, out, verifier=None, portal_template=None, serial_native=Non
         files["payload/initial-admin.hash"] = verifier
     for name in ("common","schema.sql"):
         add("payload/"+name, "core/"+name)
-    for name in ("media-library","media-capacity","network-diagnostics","serial-device","serial-pulses","serial-account","serial-settings","gate","vendo-network","usb-diagnostics","usb-inventory","gpio-inventory","slot-delete","scheduler","domain-rules","session-transfer","radio-hardware","admin-audit","session-policy","plan-terms","service","driver","apply-schema","remote-config","admin-operations","management-extra","benefits","access-policy","network-settings","network-recover","lamp-state","system-settings","system-actions","backup","restore","restore-web","bandwidth","configure-driver","accounts","web-access","set-address","check-web"):
+    for name in ("migration","media-library","media-capacity","network-diagnostics","serial-device","serial-pulses","serial-account","serial-settings","gate","vendo-network","usb-diagnostics","usb-inventory","gpio-inventory","slot-delete","scheduler","domain-rules","session-transfer","radio-hardware","admin-audit","session-policy","plan-terms","service","driver","apply-schema","remote-config","admin-operations","management-extra","benefits","access-policy","network-settings","network-recover","lamp-state","system-settings","system-actions","backup","restore","restore-web","bandwidth","configure-driver","accounts","web-access","set-address","check-web"):
         add("payload/"+name,"openwrt/"+name)
     for name in ("uninstall.sh","probe.sh","install.sh"):
         add(name, "openwrt/"+name)
@@ -86,7 +86,7 @@ def package(edition, out, verifier=None, portal_template=None, serial_native=Non
         files["payload/"+kind+"/index.html"]=html.encode()
     files["payload/edition"]=(edition+'\n').encode()
     if edition=="UltraLight":
-        for optional in ["usb-inventory","gpio-inventory","media-library","media-capacity","scheduler"]:
+        for optional in ["usb-inventory","gpio-inventory","media-library","media-capacity","scheduler","migration","slot-delete"]:
             del files["payload/"+optional]
         original=(ROOT/'portal/admin.html').read_text(encoding='utf-8')
         accounts=re.search(r'<article id="accounts".*?</article>',original,re.S).group()

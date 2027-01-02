@@ -3,11 +3,12 @@ umask 077
 BP_HOME=${BP_HOME:-/usr/lib/blazepiso}
 BP_DATA=${BP_DATA:-/etc/blazepiso}
 DB="$BP_DATA/ledger.db"
-db() { printf '%s\n' '.bail on' '.timeout 5000' 'PRAGMA synchronous=FULL;' "$1" | sqlite3 -batch "$DB"; }
+db() { (exec 7>"$BP_DATA/ledger-access.lock";flock -s 7; printf '%s\n' '.bail on' '.timeout 5000' 'PRAGMA synchronous=FULL;' "$1" | sqlite3 -batch "$DB"); }
 random_hex() { openssl rand -hex 16; }
 valid() { case "$1" in *[![:print:]]*|'') return 1;; esac; printf '%s\n' "$1" | LC_ALL=C grep -Eq "$2"; }
 slot_id() { valid "$1" '^[A-Za-z0-9_-]{1,32}$'; }
 uint() { valid "$1" '^[1-9][0-9]{0,7}$' && [ "$1" -le "$2" ]; }
+voucher_code() { valid "$1" '^[A-Za-z0-9]{3,64}$'; }
 hex16() { valid "$1" '^[a-f0-9]{16}$'; }
 hex32() { valid "$1" '^[a-f0-9]{32}$'; }
 mac_ok() { valid "$1" '^([0-9a-f]{2}:){5}[0-9a-f]{2}$'; }

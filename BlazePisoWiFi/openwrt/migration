@@ -1,0 +1,127 @@
+#!/bin/sh
+# Data-only migration. No uploaded SQL/schema, router config, accounts or keys.
+set -eu
+. /usr/lib/blazepiso/common
+tables='session receipt voucher voucher_issue voucher_policy voucher_terms session_policy customer_label operator_adjustment session_transfer access_grant coin_window collection_ticket purchase_terms window_terms purchase_bonus bonus_rule bonus_validity collection_end rate slot_rate voucher_plan voucher_plan_terms rate_terms bonus_config coin_policy controller_label'
+base=$BP_DATA/migration-review
+op=${1:-};actor=${REMOTE_USER:-root-tunnel}
+valid "$actor" '^[A-Za-z0-9_.-]{1,32}$' || exit 1
+mkdir -p "$base";chmod 700 "$base"
+exec 6>"$BP_DATA/ledger-access.lock";flock -x 6
+raw(){ sqlite3 -bail -cmd '.timeout 5000' "$DB" "$1"; }
+quiet(){
+ [ ! -d /tmp/blazepiso-install.lock ] && [ ! -d /tmp/blazepiso-system-action ] || { echo 'Finish the pending installation or system action first.';exit 1; }
+ [ "$(raw "SELECT count(*) FROM slot WHERE until_at>unixepoch()-30;")" = 0 ] && [ "$(raw "SELECT count(*) FROM collection WHERE closed>unixepoch()-30 OR (closed=0 AND EXISTS(SELECT 1 FROM slot WHERE slot.id=collection.slot AND until_at>unixepoch()-30));")" = 0 ] || { echo 'Finish coin collection and wait 30 seconds before migration.';exit 1; }
+ for file in "$BP_DATA"/serial/*/*.pending "$BP_DATA"/serial/*/*.ready;do [ ! -f "$file" ] || { echo 'Settle pending hardware receipts first.';exit 1; };done
+}
+empty(){
+ [ "$(raw 'SELECT (SELECT count(*) FROM receipt)+(SELECT count(*) FROM voucher)+(SELECT count(*) FROM operator_adjustment)+(SELECT count(*) FROM access_grant)+(SELECT count(*) FROM session_transfer)+(SELECT count(*) FROM voucher_issue)+(SELECT count(*) FROM session WHERE paused>0 OR until_at>unixepoch());')" = 0 ] || { echo 'Destination has financial records or customer credit. Use a fresh destination; records are never merged or overwritten.';exit 1; }
+}
+columns(){ sqlite3 "$1" "SELECT group_concat(name,',') FROM pragma_table_info('$2');"; }
+summary(){ sqlite3 "$1" "SELECT 'Customers: '||count(*)||'; frozen credit seconds: '||coalesce(sum(paused),0) FROM session;SELECT 'Sales: '||count(*)||'; total centavos: '||coalesce(sum(cents),0) FROM receipt;SELECT 'Vouchers: '||count(*)||'; unused: '||sum(used IS NULL) FROM voucher;"; }
+case "$op" in
+ export)
+  quiet
+  sql="BEGIN;SELECT json_object('format','blaze-financial-v1','version','$(cat "$BP_HOME/VERSION")','created',unixepoch(),'tables',json_object("
+  sep=''
+  for table in $tables;do
+   cols=$(columns "$DB" "$table")
+   source=$table
+   if [ "$table" = session ];then source='(SELECT owner,ip,0 AS until_at,CASE WHEN paused>0 THEN paused ELSE max(0,until_at-unixepoch()) END AS paused FROM session)';fi
+   sql="$sql$sep'$table',json((SELECT coalesce(json_group_array(json_array($cols)),'[]') FROM $source))";sep=,
+  done
+  export_file=$(mktemp /tmp/blaze-financial-export.XXXXXX);trap 'rm -f "$export_file"' EXIT
+  raw "$sql));COMMIT;" > "$export_file"
+  [ "$(wc -c < "$export_file")" -le 8388608 ] || { echo 'Financial data exceeds the supported 8 MiB transfer size. No partial backup was emitted.';exit 1; }
+  cat "$export_file";;
+ review)
+  quiet;empty
+  rm -rf "$base/active"
+  temp=$(mktemp -d /tmp/blaze-migration.XXXXXX);trap 'rm -rf "$temp"' EXIT
+  # stdin is JSON, never an executable database or SQL file.
+  head -c 8388609 > "$temp/input.json"
+  [ "$(wc -c < "$temp/input.json")" -le 8388608 ] || { echo 'Migration JSON exceeds the 8 MiB laboratory transfer limit.';exit 1; }
+  free=$(df -Pk "$BP_DATA" | awk 'END{print $4}')
+  required=$(( $(wc -c < "$temp/input.json")*3/1024+2048 ))
+  [ "$free" -gt "$required" ] || { echo 'Insufficient space for migration validation and accounting reserve.';exit 1; }
+  disk=$(mktemp -d "$base/new.XXXXXX");oldtemp=$temp;temp=$disk
+  mv "$oldtemp/input.json" "$temp/input.json";rmdir "$oldtemp"
+  sqlite3 "$temp/check.db" "SELECT CASE WHEN json_valid(readfile('$temp/input.json')) THEN 1 ELSE 0 END" | grep -qx 1 || { echo 'Invalid migration JSON.';exit 1; }
+  check(){ sqlite3 -bail "$temp/check.db" "SELECT $1 FROM json_each(readfile('$temp/input.json')) LIMIT 1;"; }
+  [ "$(sqlite3 "$temp/check.db" "SELECT json_extract(readfile('$temp/input.json'),'$.format');")" = blaze-financial-v1 ] || { echo 'Choose a Blaze financial migration JSON.';exit 1; }
+  [ "$(sqlite3 "$temp/check.db" "SELECT json_extract(readfile('$temp/input.json'),'$.version');")" = "$(cat "$BP_HOME/VERSION")" ] || { echo 'Use the same Blaze version on both routers before migrating.';exit 1; }
+  stage=$temp/ledger.db
+  sh "$BP_HOME/apply-schema" "$stage" "$BP_HOME/schema.sql" >/dev/null
+  # Only trusted local schema is used. Receipt inserts must not credit balances again.
+  sqlite3 "$stage" "SELECT 'DROP TRIGGER '||name||';' FROM sqlite_master WHERE type='trigger';" > "$temp/drop.sql"
+  sqlite3 -bail "$stage" < "$temp/drop.sql"
+  for table in $tables;do
+   cols=$(columns "$stage" "$table");n=$(sqlite3 "$stage" "SELECT count(*) FROM pragma_table_info('$table')")
+   path="\$.tables.$table"
+   [ "$(sqlite3 "$temp/check.db" "SELECT json_type(readfile('$temp/input.json'),'$path');")" = array ] || { echo "Missing migration table: $table";exit 1; }
+   bad=$(sqlite3 "$temp/check.db" "SELECT count(*) FROM json_each(readfile('$temp/input.json'),'$path') WHERE type!='array' OR json_array_length(value)!=$n;")
+   [ "$bad" = 0 ] || { echo 'Invalid migration row layout.';exit 1; }
+   expr='';sep='';i=0
+   for col in $(printf '%s' "$cols" | tr ',' ' ');do expr="$expr${sep}json_extract(value,'\$[$i]')";sep=,;i=$((i+1));done
+   sqlite3 -bail "$stage" "DELETE FROM $table;INSERT INTO $table($cols) SELECT $expr FROM json_each(readfile('$temp/input.json'),'$path');"
+   for col in $(printf '%s' "$cols" | tr ',' ' ');do
+    type=$(sqlite3 "$stage" "SELECT lower(type) FROM pragma_table_info('$table') WHERE name='$col'")
+    [ "$(sqlite3 "$stage" "SELECT count(*) FROM $table WHERE $col IS NOT NULL AND typeof($col)!='$type'")" = 0 ] || { echo 'Invalid migration field type.';exit 1; }
+   done
+  done
+  sqlite3 -bail "$stage" "CREATE TEMP TABLE guard(ok CHECK(ok=1));INSERT INTO guard SELECT NOT EXISTS(SELECT 1 FROM session WHERE until_at!=0 OR paused<0 OR length(owner)!=17 OR length(replace(owner,':',''))!=12 OR replace(owner,':','') GLOB '*[^a-f0-9]*');UPDATE session SET ip='0.0.0.0';"
+  # Preserve destination hardware and nonfinancial administration, never source keys.
+  for local_table in slot domain_rule domain_address admin_audit system_action mac_policy schedule;do
+   sqlite3 -bail "$stage" "ATTACH DATABASE '$DB' AS destination;DELETE FROM $local_table;INSERT INTO $local_table SELECT * FROM destination.$local_table;"
+  done
+  sqlite3 "$stage" 'UPDATE slot SET target=NULL,owner=NULL,ip=NULL,until_at=0;'
+  # Recreate local triggers only after importing balances and historical receipts.
+  sh "$BP_HOME/apply-schema" "$stage" "$BP_HOME/schema.sql" >/dev/null
+  [ "$(sqlite3 "$stage" 'PRAGMA integrity_check')" = ok ] || exit 1
+  free=$(df -Pk "$BP_DATA" | awk 'END{print $4}');size=$(du -k "$stage" | awk '{print $1}')
+  [ "$free" -gt $((size+1024)) ] || { echo 'Insufficient storage for migration recovery copy and accounting reserve.';exit 1; }
+  token=$(random_hex);printf '%s\n' "$token" > "$temp/token";printf '%s\n' "$actor" > "$temp/actor";date +%s > "$temp/stamp"
+  raw 'SELECT total_changes();' >/dev/null
+  rm -rf "$base/active";mv "$temp" "$base/active"
+  printf '%s\n' "$token";summary "$base/active/ledger.db"
+  echo 'Customer credit restores paused. Absolute validity and voucher expiry continue normally. Network, controller keys and admin accounts stay on this router. Turn off the source router before applying.';;
+ status) cat "$BP_DATA/migration-status" 2>/dev/null || echo "No migration has been applied.";;
+ apply|commit)
+  restart_needed=0
+  if [ "$op" = commit ];then
+   [ "${BP_MIGRATION_WORKER:-}" = 1 ] || exit 1
+   trap 'rc=$?;if [ "$rc" != 0 ];then echo "failed: review migration-worker.log; existing recovery copy was retained" > "$BP_DATA/migration-status";flock -u 6;[ "$restart_needed" = 0 ] || /etc/init.d/blazepiso start;fi;rmdir /tmp/blazepiso-migration-queued 2>/dev/null || true' EXIT
+  fi
+  token=${2:-};hex32 "$token" && [ -f "$base/active/token" ] && [ "$(cat "$base/active/token")" = "$token" ] && [ "$(cat "$base/active/actor")" = "$actor" ] || { echo 'Review the migration file first.';exit 1; }
+  [ "$(date +%s)" -le $(( $(cat "$base/active/stamp")+300 )) ] || { echo 'Review expired.';exit 1; }
+  quiet;empty
+  [ "${3:-}" = SOURCE-OFF ] || { echo 'Confirm the source router has stopped serving customers.';exit 1; }
+  [ ! -f "$BP_DATA/ledger-before-migration.db" ] || { echo 'A previous migration recovery copy exists. Resolve it before retrying.';exit 1; }
+  if [ "$op" = apply ];then
+   command -v setsid >/dev/null || exit 1
+   mkdir /tmp/blazepiso-migration-queued || { echo 'A migration is already queued.';exit 1; }
+   echo 'queued' > "$BP_DATA/migration-status"
+   setsid env BP_MIGRATION_WORKER=1 REMOTE_USER="$actor" sh "$BP_HOME/migration" commit "$token" SOURCE-OFF 6>&- </dev/null >"$BP_DATA/migration-worker.log" 2>&1 &
+   echo 'Migration queued. Check migration status for completion.';exit
+  fi
+  [ "${BP_MIGRATION_WORKER:-}" = 1 ] || exit 1
+  for local_table in slot domain_rule domain_address admin_audit system_action mac_policy schedule;do
+   sqlite3 -bail "$base/active/ledger.db" "ATTACH DATABASE '$DB' AS destination;DELETE FROM $local_table;INSERT INTO $local_table SELECT * FROM destination.$local_table;"
+  done
+  sqlite3 "$base/active/ledger.db" 'UPDATE slot SET target=NULL,owner=NULL,ip=NULL,until_at=0;'
+  # Stop workers before swapping the ledger. Existing CGI operations use the shared ledger lock.
+  restart_needed=1
+  /etc/init.d/blazepiso stop
+  nft flush set inet blazepiso mac_allow 2>/dev/null || true
+  nft flush set inet blazepiso allowed_ips 2>/dev/null || true
+  if ! cp "$DB" "$BP_DATA/ledger-before-migration.db";then flock -u 6;/etc/init.d/blazepiso start;exit 1;fi
+  chmod 600 "$base/active/ledger.db" "$BP_DATA/ledger-before-migration.db"
+  sqlite3 "$base/active/ledger.db" "INSERT INTO admin_audit(stamp,actor,action,state) VALUES(unixepoch(),'$actor','financial-migration','completed');"
+  sync
+  mv "$base/active/ledger.db" "$DB";sync;rm -rf "$base/active"
+  echo "completed: credit paused; source router must stay offline" > "$BP_DATA/migration-status"
+  flock -u 6
+  setsid sh -c 'sleep 2;/etc/init.d/blazepiso restart' 6>&- </dev/null >/dev/null 2>&1 &
+  echo 'Migration applied. Credit is paused until each customer resumes. Reconnect customers on the new guest network. Keep the source offline.';;
+ *)exit 1;;
+esac
