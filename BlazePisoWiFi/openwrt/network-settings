@@ -101,7 +101,7 @@ lan_edit() {
 }
 inventory() {
  json_init;json_add_string upstream "$upstream"
- json_add_boolean backflow "$(get blazepiso.main.vlan_backflow)"
+ json_add_boolean backflow "$([ "$(get blazepiso.main.vlan_backflow)" = 1 ] && echo 1 || echo 0)"
  json_add_boolean pppoe "$([ -f /lib/netifd/proto/ppp.sh ] && command -v pppd >/dev/null && echo 1 || echo 0)"
  json_add_boolean guest "$([ "$(get network.bpzdev.type)" = bridge ] && echo 1 || echo 0)"
  json_add_boolean legacy_switch "$(uci show network | grep -q '=switch$' && echo 1 || echo 0)"
@@ -138,7 +138,7 @@ backflow_edit() {
  case "$enabled" in 0|1);;*)fail 'Choose whether VLAN ID backflow is enabled.';;esac
  if [ "$enabled" = 1 ];then
   [ -n "$upstream" ] || fail 'No upstream WAN device was detected.'
-  put blazepiso.main.vlan_backflow 1;put blazepiso.main.vlan_backflow_device "$upstream"
+  changed=0;put blazepiso.main.vlan_backflow 1;put blazepiso.main.vlan_backflow_device "$upstream"
   # On a VLAN-filtered bridge, remember and tag the actual WAN member when it
   # can be identified safely. Untagged WAN traffic remains untouched.
   for s in $(uci show network | sed -n 's/^network\.\([^.=]*\)=bridge-vlan$/\1/p');do
@@ -148,8 +148,10 @@ backflow_edit() {
     [ -n "$candidate" ] && [ -e "$netroot/$parent/bridge/vlan_filtering" ] && [ -e "$netroot/$parent/brif/$candidate" ] && { wan_port=$candidate;break; }
    done
    [ -n "$wan_port" ] || continue
-   cfg -q del_list "network.$s.ports=$wan_port:t" || :;cfg add_list "network.$s.ports=$wan_port:t";put network.$s.blaze_backflow_port "$wan_port"
+   case " $(cg network.$s.ports) " in *" $wan_port:t "*)changed=1;continue;;esac
+   cfg add_list "network.$s.ports=$wan_port:t";put network.$s.blaze_backflow_port "$wan_port";changed=1
   done
+  [ "$changed" = 1 ] || fail 'No guest VLAN has a safely detected WAN bridge member. For a separate WAN cable, create a guest VLAN with WAN as its parent. Existing shared bridges already carry tags on all their ports.'
   echo "VLAN ID backflow enabled on $upstream. Tagged guest VLANs include the detected WAN member when it is part of a VLAN-filtered bridge; untagged ISP traffic is preserved."
  else
   del blazepiso.main.vlan_backflow;del blazepiso.main.vlan_backflow_device

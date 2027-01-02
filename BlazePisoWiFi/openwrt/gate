@@ -31,6 +31,7 @@ table inet blazepiso {
  set paid_ips { type ipv4_addr; flags timeout; }
  set mac_allow { type ether_addr; }
  set mac_block { type ether_addr; }
+ set allowed_ips { type ipv4_addr; flags timeout; }
  chain captive {
   type nat hook prerouting priority -105; policy accept;
   iifname @guest_links ether saddr @mac_block drop
@@ -49,6 +50,7 @@ $source_rules
   iifname @guest_links oifname @guest_links drop
   oifname @guest_links ip saddr @domain_block drop
   oifname @guest_links ip saddr @domain_allow tcp sport { 80, 443 } ct state established,related accept
+  oifname @guest_links ip daddr @allowed_ips accept
   oifname @guest_links ip daddr @paid_ips accept
   oifname @guest_links drop
   iifname @guest_links oifname != "$uplink" drop
@@ -70,12 +72,19 @@ while :; do
  sh "$BP_HOME/domain-rules" sync || exit 1
  auth=$(BP_POLICY_LOCKED=1 sh "$BP_HOME/session-policy" sync) || exit 1
  neighbors=$(guest_neighbors) || exit 1
-  { echo 'flush set inet blazepiso paid'; echo 'flush set inet blazepiso paid_ips'; echo 'flush set inet blazepiso mac_allow'; echo 'flush set inet blazepiso mac_block'
+  { echo 'flush set inet blazepiso paid'; echo 'flush set inet blazepiso paid_ips'; echo 'flush set inet blazepiso mac_allow'; echo 'flush set inet blazepiso mac_block'; echo 'flush set inet blazepiso allowed_ips'
     for policy in allow block;do
      db "SELECT mac FROM mac_policy WHERE action='$policy'" | while IFS= read -r mac;do
       [ -n "$mac" ] && mac_ok "$mac" && echo "add element inet blazepiso mac_$policy { $mac }"
      done
     done
+   db "SELECT mac FROM mac_policy WHERE action='allow'" | while read -r mac;do
+    mac_ok "$mac" || exit 1
+    printf '%s\n' "$neighbors" | awk -v m="$mac" '{for(i=1;i<NF;i++)if($i=="lladdr" && tolower($(i+1))==m)print $1}' | while read -r ip;do
+     ip_ok "$ip" || exit 1
+     echo "add element inet blazepiso allowed_ips { $ip timeout 4s }"
+    done
+   done
    printf '%s\n' "$auth" | while IFS='|' read -r ip mac ttl;do
     [ -n "$ip" ] || continue
     ip_ok "$ip" && mac_ok "$mac" && uint "$ttl" 5 || exit 1

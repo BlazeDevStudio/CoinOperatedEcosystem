@@ -86,6 +86,8 @@ def package(edition, out, verifier=None, portal_template=None, serial_native=Non
         files["payload/"+kind+"/index.html"]=html.encode()
     files["payload/edition"]=(edition+'\n').encode()
     if edition=="UltraLight":
+        for optional in ["usb-inventory","gpio-inventory","media-library","media-capacity","scheduler"]:
+            del files["payload/"+optional]
         original=(ROOT/'portal/admin.html').read_text(encoding='utf-8')
         accounts=re.search(r'<article id="accounts".*?</article>',original,re.S).group()
         compact=(ROOT/'portal/ultra-admin.html').read_text(encoding='utf-8').replace('<!--ACCOUNTS-->',accounts)

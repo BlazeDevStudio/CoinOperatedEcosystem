@@ -21,6 +21,7 @@ case "$op" in
   audit=''
   case "$action" in
    allow|block)
+    sh "$BP_HOME/access-policy" mac-policy || { echo "Administrator permission required";exit 1; }
     uint "$seconds" 1 || exit 1
     db "INSERT INTO mac_policy(mac,action,actor,stamp) VALUES('$owner','$action','$actor',unixepoch()) ON CONFLICT(mac) DO UPDATE SET action=excluded.action,actor=excluded.actor,stamp=excluded.stamp" || exit 1
     echo "MAC policy saved: $action. The firewall will enforce it within two seconds.";exit 0;;

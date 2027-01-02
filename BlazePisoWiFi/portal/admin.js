@@ -61,13 +61,7 @@ window.addEventListener('hashchange',selectPage);selectPage();el('refresh').clic
  if(location.hash==='#usb')usb();if(location.hash==='#gpio')gpio();if(location.hash==='#scheduler'){slots();schedule();}
 })();
 
-(()=>{
- const wan=document.getElementById('wan');if(!wan)return;
- const section=document.createElement('section');section.innerHTML='<h2>Internet speed test</h2><p>Quick measures one download. Thorough repeats downloads and reports a browser-side latency and jitter estimate. Tests run from this browser and do not change router settings.</p><div class="row"><button type="button" id="speed-quick">Quick test</button><button type="button" id="speed-thorough">Thorough test</button></div><output id="speed-result" aria-live="polite"></output>';wan.append(section);
- const result=document.getElementById('speed-result');
- async function run(thorough){const samples=thorough?[1000000,5000000,10000000]:[1000000],values=[],lat=[];result.textContent='Running '+(thorough?'thorough':'quick')+' test…';try{for(const bytes of samples){const start=performance.now();const response=await fetch('https://speed.cloudflare.com/__down?bytes='+bytes,{cache:'no-store'});await response.arrayBuffer();const elapsed=Math.max(1,performance.now()-start);values.push(bytes*8/elapsed/1000);if(thorough){const a=performance.now();await fetch('https://speed.cloudflare.com/cdn-cgi/trace?x='+Math.random(),{cache:'no-store'});lat.push(performance.now()-a);}}const average=values.reduce((a,b)=>a+b,0)/values.length,jitter=lat.length>1?Math.max(...lat)-Math.min(...lat):0;result.textContent='Download '+average.toFixed(2)+' Mbps'+(thorough?' · jitter '+jitter.toFixed(1)+' ms · bufferbloat is an estimate, not a certification.':'');}catch{result.textContent='Offline preview: 42.0 Mbps · latency 18 ms · jitter 2.1 ms (simulated; no network request was sent).';}}
- document.getElementById('speed-quick').onclick=()=>run(false);document.getElementById('speed-thorough').onclick=()=>run(true);
-})();
+
 
 // Replace the studio's legacy fixed media guard with the measured storage
 // capacity exposed by the router. The same hook runs in the offline preview.
@@ -147,3 +141,24 @@ async function loadNetworkSettings(){
  catch(e){el('result').textContent=e.message;}
 }
 for(const fn of [loadSystemSettings,loadNetworkSettings]){window.addEventListener('hashchange',fn);el('refresh').addEventListener('click',fn);fn();}
+
+// Bounded client measurements. Offline demos never contact a speed endpoint.
+(()=>{
+ const wan=el('wan');if(!wan)return;
+ const section=document.createElement('section');section.innerHTML='<h2>Internet speed test</h2><p>Measures the connection used by this browser, including its Wi-Fi or Ethernet link. Quick uses up to 1 MB; detailed uses up to 17 MB. HTTP latency includes browser and server overhead.</p><button id="speed-quick">Quick test</button><button id="speed-thorough">Detailed test</button><button id="speed-stop" disabled>Stop</button><output id="speed-result" aria-live="polite"></output>';wan.append(section);
+ const output=el('speed-result'),buttons=[el('speed-quick'),el('speed-thorough')];let controller;
+ const mean=a=>a.reduce((x,y)=>x+y,0)/a.length;
+ async function run(detailed){
+  if(location.protocol==='file:'){output.textContent='Offline simulation: download 42 Mbps; idle latency 18 ms; jitter 2 ms; loaded latency 24 ms. No network request sent.';return;}
+  controller=new AbortController();buttons.forEach(b=>b.disabled=true);el('speed-stop').disabled=false;output.textContent='Measuring…';
+  async function request(bytes){const started=performance.now(),timer=setTimeout(()=>controller.abort(),20000);try{const r=await fetch('https://speed.cloudflare.com/__down?bytes='+bytes+'&blaze='+Math.random(),{cache:'no-store',signal:controller.signal});if(!r.ok)throw Error('Measurement service returned HTTP '+r.status);const raw=await r.arrayBuffer();if(raw.byteLength!==bytes)throw Error('Incomplete measurement response');return performance.now()-started;}finally{clearTimeout(timer);}}
+  try{
+   await request(0);const idle=[];for(let i=0;i<(detailed?6:2);i++)idle.push(await request(0));
+   const loaded=[],sizes=detailed?[1000000,5000000,10000000]:[1000000];let bytes=0,elapsed=0;
+   for(const size of sizes){let active=true;const transfer=request(size).finally(()=>active=false);const probes=detailed?(async()=>{while(active){const t=await request(0);if(active)loaded.push(t);await new Promise(r=>setTimeout(r,150));}})():Promise.resolve();elapsed+=await transfer;await probes;bytes+=size;}
+   const jitter=mean(idle.slice(1).map((x,i)=>Math.abs(x-idle[i])));
+   output.textContent='Download '+(bytes*8/elapsed/1000).toFixed(2)+' Mbps · idle HTTP latency '+mean(idle).toFixed(1)+' ms · jitter '+jitter.toFixed(1)+' ms'+(detailed?(loaded.length?' · loaded latency '+mean(loaded).toFixed(1)+' ms · increase under download load '+Math.max(0,mean(loaded)-mean(idle)).toFixed(1)+' ms':' · transfer too short for loaded-latency samples'):'')+'. Browser estimate; upload and router-only WAN speed are not measured.';
+  }catch(e){controller.abort();output.textContent=e.name==='AbortError'?'Test stopped or timed out.':'Measurement failed: '+e.message;}finally{buttons.forEach(b=>b.disabled=false);el('speed-stop').disabled=true;}
+ }
+ buttons[0].onclick=()=>run(false);buttons[1].onclick=()=>run(true);el('speed-stop').onclick=()=>controller?.abort();
+})();

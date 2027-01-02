@@ -8,9 +8,8 @@
     const input=el(key);
     input.onchange=async()=>{
       const file=input.files[0];if(!file)return;
-      if(file.size>24576){msg.textContent='Choose an MP3 of 24 KiB or less.';input.value='';return;}
-      const bytes=new Uint8Array(await file.arrayBuffer());
-      sounds[key]='data:audio/mpeg;base64,'+btoa(String.fromCharCode(...bytes));preview();msg.textContent='Sound ready to preview';
+      if(file.size>Math.floor((window.blazeMediaLimits?.item||32791)*3/4)-32){msg.textContent='Sound exceeds the available media storage.';input.value='';return;}
+      sounds[key]=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=reject;reader.readAsDataURL(file);});preview();msg.textContent='Sound ready to preview';
     };
     el(key+'-play').onclick=()=>{if(sounds[key])new Audio(sounds[key]).play().catch(()=>msg.textContent='Cannot play this MP3.');else msg.textContent='Choose a sound first.';};
     el(key+'-clear').onclick=()=>{sounds[key]='';input.value='';preview();msg.textContent='Sound removed from draft';};

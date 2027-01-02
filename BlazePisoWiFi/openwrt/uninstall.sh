@@ -26,6 +26,11 @@ ubus call network reload >/dev/null
 nft delete table inet blazepiso 2>/dev/null || true
 nft delete table inet blazepiso_bw 2>/dev/null || true
 for table in $(nft list tables | awk '$1=="table" && $2=="inet" && $3 ~ /^bp_user_[0-9a-f]+$/ {print $3}');do nft delete table inet "$table";done
+if [ -f /etc/crontabs/root ];then
+ tmp=$(mktemp /etc/crontabs/blaze.XXXXXX)
+ sed '/# BEGIN BLAZE PISOWIFI SCHEDULES/,/# END BLAZE PISOWIFI SCHEDULES/d' /etc/crontabs/root > "$tmp"
+ chmod 600 "$tmp";mv "$tmp" /etc/crontabs/root;killall -HUP crond 2>/dev/null || true
+fi
 rm -rf /usr/lib/blazepiso
 rm -f /etc/init.d/blazepiso /etc/config/blazepiso /etc/blazepiso/owned
 echo 'Removed product services and guest network. Confirmed native hybrid LAN/WAN layout retained. Ledger, keys and pre-install backup retained in /etc/blazepiso.'

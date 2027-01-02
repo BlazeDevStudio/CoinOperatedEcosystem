@@ -7,5 +7,5 @@ if command -v gpioinfo >/dev/null 2>&1;then
  /^gpiochip/ {chip=$1;sub(/:$/, "", chip);next}
  /line[[:space:]]+[0-9]+:/ {line=$2;sub(/:$/, "", line);name=$0;sub(/^.*"/,"",name);sub(/".*$/,"",name);state=($0 ~ /[uU]sed/ ? "used" : "free");printf "%s|%s|%s|%s\n",chip,line,name,state}'
 else
- for d in /dev/gpiochip*;do [ -e "$d" ] && printf '%s|-|unknown|available\n' "$(basename "$d")";done
+ for d in /dev/gpiochip*;do [ -e "$d" ] && printf '%s|-|unknown|unverified: inspect board documentation\n' "$(basename "$d")";done
 fi

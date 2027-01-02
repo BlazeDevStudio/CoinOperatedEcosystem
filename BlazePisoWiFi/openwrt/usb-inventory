@@ -7,7 +7,12 @@ for d in /sys/bus/usb/devices/*;do
  case "$(basename "$d")" in *:*) continue;; esac
  [ -f "$d/idVendor" ] || continue
  node=$(basename "$d");vendor=$(cat "$d/idVendor" 2>/dev/null || echo '?');product=$(cat "$d/product" 2>/dev/null || echo 'USB device');driver=$(basename "$(readlink "$d/driver" 2>/dev/null || echo none)")
- printf 'usb|%s|%s|%s|%s|present\n' "$node" "$vendor" "$product" "$driver"
+ state=present
+ if [ "$vendor:$(cat "$d/idProduct" 2>/dev/null)" = 0bda:8153 ];then
+  found=0;for net in "$d"/*/net/*;do [ ! -e "$net" ] || found=1;done
+  [ "$found" = 1 ] || state='RTL8153 detected; no network interface; check matching kmod-usb-net-rtl8152 driver'
+ fi
+ printf 'usb|%s|%s|%s|%s|%s\n'  "$node" "$vendor" "$product" "$driver" "$state"
 done
 for d in /sys/class/net/*;do
  [ -e "$d/device" ] || continue

@@ -20,6 +20,7 @@ write_cron(){
  mv "$new" "$cron";rm -f "$old";killall -HUP crond 2>/dev/null || true
 }
 case "$op" in
+ refresh) write_cron;;
  list) db 'SELECT id,kind,minute,argument,enabled FROM schedule ORDER BY id';;
  save) [ "$#" = 4 ] || exit 1;id=$1;kind=$2;minute=$3;arg=$4;valid "$id" '^[A-Za-z0-9_-]{1,32}$';valid "$kind" '^(lamp_on|lamp_off|restart|reboot|firewall)$';valid "$minute" '^([01][0-9]|2[0-3]):[0-5][0-9]$';[ "$kind" = lamp_on ] || [ "$kind" = lamp_off ] || arg=-;[ "$arg" = - ] || { slot_id "$arg" || exit 1; };actor=${REMOTE_USER:-admin};valid "$actor" '^[A-Za-z0-9_.-]{1,32}$' || actor=admin;db "INSERT INTO schedule(id,kind,minute,argument,enabled,actor,stamp) VALUES('$id','$kind','$minute','$arg',1,'$actor',unixepoch()) ON CONFLICT(id) DO UPDATE SET kind=excluded.kind,minute=excluded.minute,argument=excluded.argument,enabled=1,actor=excluded.actor,stamp=excluded.stamp";write_cron;echo Saved;;
  delete) [ "$#" = 1 ] || exit 1;valid "$1" '^[A-Za-z0-9_-]{1,32}$';db "DELETE FROM schedule WHERE id='$1'";write_cron;echo Deleted;;
