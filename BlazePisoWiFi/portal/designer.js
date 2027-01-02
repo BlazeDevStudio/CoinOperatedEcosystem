@@ -16,7 +16,7 @@
     el(key+'-clear').onclick=()=>{sounds[key]='';input.value='';preview();msg.textContent='Sound removed from draft';};
   }
   el('splash-preview').onclick=()=>{preview();frame.contentWindow.postMessage({type:'blazeSplashPreview'},location.origin);};
-  el('layout-example').onclick=()=>{el('custom_html').value=['header','purchase','coin-dialog','rates','session-controls','session-message','vouchers','details','footer'].map(k=>'<div data-component="'+k+'"></div>').join('\n');preview();};
+  el('layout-example').onclick=()=>{if(!saved)return;el('custom_html').value=saved.custom_html||'';el('custom_css').value=saved.custom_css||'';preview();studio.sync?.();msg.textContent='Published portal HTML and CSS loaded into the editors.';};
   function values(){
     const theme={};
     for(const key of Object.keys(labels)){

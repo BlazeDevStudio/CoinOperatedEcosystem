@@ -280,7 +280,7 @@ vlan_edit() {
  [ -e "$netroot/$parent" ] && [ ! -d "$netroot/$parent/wireless" ] || fail 'Parent device is unavailable.'
  [ ! -e "$netroot/$parent/master" ] || fail 'Use the VLAN-filtered bridge, not one of its enslaved ports.'
  case "$parent" in lo|phy*|wlan*|br-blazeguest|br-bpv*|br-bph*|*.*)fail 'This device cannot be used as a VLAN trunk.';;esac
- case "$role" in ap|guest);;*)fail 'Select external AP bridge or PisoWiFi guest trunk.';;esac
+ case "$role" in ap|guest);;*)fail 'Select a paid guest trunk or an IP-less local SSID network.';;esac
  dsa_conduit "$parent" && fail 'A DSA CPU conduit is not an external trunk. Select its VLAN-filtered bridge.'
  sid=bpv$vid;child=$parent.$vid;devname "$child" || fail 'Parent name is too long for this VLAN ID.'
  [ -z "$(cg network.$sid)" ] && [ ! -e "$netroot/$child" ] || fail 'This VLAN already exists; it was not overwritten.'
@@ -309,7 +309,7 @@ vlan_edit() {
   put network.bpvb$vid device;put network.bpvb$vid.type bridge;put network.bpvb$vid.name "br-bpv$vid";put network.bpvb$vid.bridge_empty 1;del network.bpvb$vid.ports;cfg add_list "network.bpvb$vid.ports=$child"
   put network.bpn$vid interface;put network.bpn$vid.device "br-bpv$vid";put network.bpn$vid.proto none
  fi
- echo "Add VLAN $vid on $parent ($ports tagged), role $role. Existing VLANs and untagged port assignments remain unchanged. On an unfiltered bridge this VLAN crosses all member cable ports, including WAN if present; it is not port-isolated. AP mode creates bpn$vid without an IP or DHCP server; bind an SSID to it. The far end must carry the same VLAN ID."
+ echo "Add VLAN $vid on $parent ($ports tagged), role $role. Existing VLANs and untagged port assignments remain unchanged. On an unfiltered bridge this VLAN crosses all member cable ports, including WAN if present; it is not port-isolated. AP mode creates an IP-less local OpenWrt SSID network without guest DHCP. For a remote customer AP, choose the paid guest role. The far end must carry the same VLAN ID."
 }
 remove_edit() {
  jfield id;ident "$id" || fail 'Invalid profile.'

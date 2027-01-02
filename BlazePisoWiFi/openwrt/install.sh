@@ -41,7 +41,7 @@ estimate=$(cat install-size-kib.txt)
 case "$estimate" in ''|*[!0-9]*)exit 1;;esac
 [ "$required" -ge "$estimate" ] || required=$estimate
 if [ "$edition" = UltraLight ];then
- for name in openssl sqlite3 uhttpd flock jsonfilter;do command -v "$name" >/dev/null || { echo "Ultra Light requires $name already installed in the base OS or external storage. Missing dependencies may exceed 1â€“2 MiB.";exit 1; };done
+ for name in openssl sqlite3 uhttpd flock jsonfilter;do command -v "$name" >/dev/null || { echo "Ultra Light requires $name already installed in the base OS or external storage. Missing dependencies may exceed 1–2 MiB.";exit 1; };done
  [ ! -f "$state/portal.json" ] || [ "$(wc -c < "$state/portal.json")" -le 8192 ] || { echo 'Export the existing large portal design and switch to the compact design before selecting Ultra Light.';exit 1; }
 fi
 if [ -f dependencies/install.sh ];then

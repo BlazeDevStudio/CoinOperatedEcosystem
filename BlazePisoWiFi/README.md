@@ -1,4 +1,8 @@
-# Blaze PisoWiFi 0.7.0-lab.25
+# Blaze PisoWiFi 0.7.0-lab.26
+
+## Lab.26 portal source and external AP setup
+
+The HTML/CSS editor now loads the actual published portal source into its two fields. The redundant component-layout action and separate LPB file import panel are removed; paste theme source directly. The VLAN page now distinguishes paid guest VLANs for remote APs from IP-less local SSID networks, explains why assigned LAN/WAN ports are unavailable as direct guest ports, and labels the shared-cable option. Character encoding artifacts in these controls were corrected. See [lab.26 findings and remaining work](docs/Lab26-Network-Portal.md). Router installation and ESP flashing remain paused.
 
 ## Lab.25 offline dependencies, media library and simpler VLANs
 
