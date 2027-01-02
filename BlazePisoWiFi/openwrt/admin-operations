@@ -20,6 +20,10 @@ case "$op" in
   guard="owner='$owner' AND NOT EXISTS(SELECT 1 FROM slot WHERE owner='$owner' AND until_at>unixepoch())"
   audit=''
   case "$action" in
+   allow|block)
+    uint "$seconds" 1 || exit 1
+    db "INSERT INTO mac_policy(mac,action,actor,stamp) VALUES('$owner','$action','$actor',unixepoch()) ON CONFLICT(mac) DO UPDATE SET action=excluded.action,actor=excluded.actor,stamp=excluded.stamp" || exit 1
+    echo "MAC policy saved: $action. The firewall will enforce it within two seconds.";exit 0;;
    add) uint "$seconds" 2592000 || exit 1
     change="until_at=CASE WHEN paused>0 THEN until_at ELSE max(until_at,unixepoch())+$seconds END,paused=CASE WHEN paused>0 THEN paused+$seconds ELSE 0 END"
     audit="INSERT INTO operator_adjustment(owner,seconds,actor,stamp) SELECT owner,$seconds,'$actor',unixepoch() FROM session WHERE $guard;";;
@@ -43,10 +47,11 @@ case "$op" in
   where="date(stamp,'unixepoch','localtime') BETWEEN '$1' AND '$2' AND ('$3'='all' OR slot='$3')"
   db "SELECT count(*),coalesce(sum(cents),0) FROM receipt WHERE $where;SELECT seq,datetime(stamp,'unixepoch','localtime'),slot,pulses,cents,seconds FROM receipt WHERE $where ORDER BY seq DESC LIMIT 2000";;
  voucher-batch)
-  full;[ "$#" = 2 ] && uint "$1" 2592000 && uint "$2" 100 || exit 1
+  full;[ "$#" = 2 ] || [ "$#" = 3 ] || exit 1;uint "$1" 2592000 && uint "$2" 100 || exit 1
+  length=${3:-32};uint "$length" 64;[ "$length" -ge 3 ] || exit 1
   seconds=$1;count=$2;batch=$(random_hex);hex32 "$batch" || exit 1
   sql='BEGIN IMMEDIATE;';n=0
-  while [ "$n" -lt "$count" ];do code=$(random_hex);hex32 "$code" || exit 1
+  while [ "$n" -lt "$count" ];do code=$(openssl rand -base64 96 | tr -dc 'A-Za-z0-9' | cut -c1-"$length");[ "${#code}" = "$length" ] || exit 1
    sql="$sql INSERT INTO voucher(code,seconds) VALUES('$code',$seconds);INSERT INTO voucher_issue VALUES('$code',unixepoch(),'$batch');";n=$((n+1))
   done
   db "$sql COMMIT;SELECT v.code,v.seconds,datetime(i.stamp,'unixepoch','localtime') FROM voucher v JOIN voucher_issue i ON i.code=v.code WHERE i.batch='$batch'";;

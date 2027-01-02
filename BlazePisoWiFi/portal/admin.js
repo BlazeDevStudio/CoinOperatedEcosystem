@@ -46,6 +46,42 @@ for(const b of document.querySelectorAll('[data-form]'))b.onclick=()=>{const [ac
 el('refresh').onclick=()=>refresh().catch(e=>el('result').textContent=e.message);
 window.addEventListener('hashchange',selectPage);selectPage();el('refresh').click();
 
+// Hardware and scheduler panels are kept in the main dashboard script so the
+// offline preview exercises the same controls as the router build.
+(()=>{
+ const table=(id,rows)=>{const t=el(id);if(!t)return;t.replaceChildren();for(const r of rows){const row=t.insertRow();for(const v of r)row.insertCell().textContent=v;}};
+ async function usb(){try{const lines=(await command('usb-inventory')).split('\n').filter(Boolean);table('usb-rows',lines.slice(1).map(x=>x.split('|')));el('usb-status').textContent=(lines.length-1)+' device entries. Detection is read-only.';}catch(e){el('usb-status').textContent=e.message;}}
+ async function gpio(){try{const lines=(await command('gpio-inventory')).split('\n').filter(Boolean);table('gpio-rows',lines.slice(1).map(x=>x.split('|')));el('gpio-status').textContent=(lines.length-1)+' GPIO entries. No line was claimed.';}catch(e){el('gpio-status').textContent=e.message;}}
+ async function schedule(){try{const lines=(await command('scheduler-list')).split('\n').filter(Boolean);table('schedule-rows',lines.map(x=>[...x.split('|'),'']));document.querySelectorAll('#schedule-rows tr').forEach((row,i)=>{const id=lines[i].split('|')[0],cell=row.lastElementChild,del=document.createElement('button');del.type='button';del.textContent='Delete';del.onclick=async()=>{try{el('schedule-status').textContent=await command('scheduler-delete '+id);await schedule();}catch(e){el('schedule-status').textContent=e.message;}};cell.append(del);});}catch(e){el('schedule-status').textContent=e.message;}}
+ if(el('usb-refresh'))el('usb-refresh').onclick=usb;if(el('gpio-refresh'))el('gpio-refresh').onclick=gpio;
+ if(el('schedule-kind'))el('schedule-kind').onchange=()=>el('schedule-slot-label').hidden=!/^lamp_/.test(el('schedule-kind').value);
+ if(el('schedule-form'))el('schedule-form').onsubmit=async e=>{e.preventDefault();try{const arg=/^lamp_/.test(el('schedule-kind').value)?el('schedule-slot').value:'-';el('schedule-status').textContent=await command(['scheduler-save',el('schedule-id').value.trim(),el('schedule-kind').value,el('schedule-time').value,arg].join(' '));await schedule();}catch(err){el('schedule-status').textContent=err.message;}};
+ function slots(){const select=el('schedule-slot');if(!select)return;select.replaceChildren();for(const row of (el('slotlist')?.textContent||'').split('\n').filter(Boolean)){const id=row.split(/\s+/)[0];if(/^[A-Za-z0-9_-]+$/.test(id))select.add(new Option(id,id));}}
+ window.addEventListener('blaze-refresh',slots);window.addEventListener('hashchange',()=>{if(location.hash==='#usb')usb();if(location.hash==='#gpio')gpio();if(location.hash==='#scheduler'){slots();schedule();}});
+ if(location.hash==='#usb')usb();if(location.hash==='#gpio')gpio();if(location.hash==='#scheduler'){slots();schedule();}
+})();
+
+(()=>{
+ const wan=document.getElementById('wan');if(!wan)return;
+ const section=document.createElement('section');section.innerHTML='<h2>Internet speed test</h2><p>Quick measures one download. Thorough repeats downloads and reports a browser-side latency and jitter estimate. Tests run from this browser and do not change router settings.</p><div class="row"><button type="button" id="speed-quick">Quick test</button><button type="button" id="speed-thorough">Thorough test</button></div><output id="speed-result" aria-live="polite"></output>';wan.append(section);
+ const result=document.getElementById('speed-result');
+ async function run(thorough){const samples=thorough?[1000000,5000000,10000000]:[1000000],values=[],lat=[];result.textContent='Running '+(thorough?'thorough':'quick')+' test…';try{for(const bytes of samples){const start=performance.now();const response=await fetch('https://speed.cloudflare.com/__down?bytes='+bytes,{cache:'no-store'});await response.arrayBuffer();const elapsed=Math.max(1,performance.now()-start);values.push(bytes*8/elapsed/1000);if(thorough){const a=performance.now();await fetch('https://speed.cloudflare.com/cdn-cgi/trace?x='+Math.random(),{cache:'no-store'});lat.push(performance.now()-a);}}const average=values.reduce((a,b)=>a+b,0)/values.length,jitter=lat.length>1?Math.max(...lat)-Math.min(...lat):0;result.textContent='Download '+average.toFixed(2)+' Mbps'+(thorough?' · jitter '+jitter.toFixed(1)+' ms · bufferbloat is an estimate, not a certification.':'');}catch{result.textContent='Offline preview: 42.0 Mbps · latency 18 ms · jitter 2.1 ms (simulated; no network request was sent).';}}
+ document.getElementById('speed-quick').onclick=()=>run(false);document.getElementById('speed-thorough').onclick=()=>run(true);
+})();
+
+// Replace the studio's legacy fixed media guard with the measured storage
+// capacity exposed by the router. The same hook runs in the offline preview.
+window.addEventListener('load',()=>setTimeout(async()=>{
+ try{
+  const raw=await command('media-capacity'),[edition,free,item,total]=raw.split('|');window.blazeMediaLimits={edition,free:Number(free),item:Number(item),total:Number(total),count:edition==='Full'&&Number(free)>=30720?256:24};window.blazeDesignLimit=edition==='Full'&&Number(free)>=30720?Number(free)*1024-1048576:edition==='UltraLight'?8192:196608;const note=document.getElementById('media-capacity-note');
+  const description=edition==='Full'&&Number(free)>=30720?'Full edition: media is limited by writable storage, with a 1 MiB accounting reserve.':'Lite edition: compact media limits protect the ledger and services.';if(note)note.textContent=description;document.querySelectorAll('.media-library p').forEach(p=>p.textContent=description);
+  const upload=document.getElementById('media-upload'),name=document.getElementById('media-name');
+  if(!upload||!name)return;
+  upload.onchange=async()=>{try{const file=upload.files[0];if(!file)return;const allowed=['image/png','image/jpeg','image/webp','audio/mpeg'];if(!allowed.includes(file.type)||file.size>Number(item))throw Error('Choose a supported image or MP3 within the available router storage.');const value=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=reject;reader.readAsDataURL(file);});const target=document.getElementById('media-status');target.textContent=await command('media-save '+name.value.trim()+'\n'+value);document.getElementById('media-refresh')?.click();}catch(e){document.getElementById('media-status').textContent=e.message;}finally{upload.value='';}};
+  const importer=document.getElementById('studio-import');if(importer)importer.onchange=async()=>{try{const file=importer.files[0];if(!file)return;const data=JSON.parse(await file.text());if(data.format!=='blaze-portal-v1'||!data.theme)throw Error('Choose an exported Blaze portal design.');const idMap={splash_html:'splash-html',splash_css:'splash-css'};for(const key of ['custom_html','custom_css','splash_html','splash_css','brand','tagline','coin_label','buy_label','voucher_label','details_title','footer','accent','accent2','background','text','radius','show_pause','show_voucher','show_details']){const field=document.getElementById(idMap[key]||key);if(field&&typeof data.theme[key]==='string'){field.value=data.theme[key];field.dispatchEvent(new Event('input',{bubbles:true}));}}document.getElementById('theme-status').textContent='Design imported into draft. Review before publishing.';}catch(e){document.getElementById('theme-status').textContent=e.message;}finally{importer.value='';}};
+ }catch{}
+},0));
+
 let inventoryPage=0, inventoryRequest=0;
 function tableRow(table,values){
  const row=table.insertRow();

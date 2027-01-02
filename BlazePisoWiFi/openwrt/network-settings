@@ -101,6 +101,7 @@ lan_edit() {
 }
 inventory() {
  json_init;json_add_string upstream "$upstream"
+ json_add_boolean backflow "$(get blazepiso.main.vlan_backflow)"
  json_add_boolean pppoe "$([ -f /lib/netifd/proto/ppp.sh ] && command -v pppd >/dev/null && echo 1 || echo 0)"
  json_add_boolean guest "$([ "$(get network.bpzdev.type)" = bridge ] && echo 1 || echo 0)"
  json_add_boolean legacy_switch "$(uci show network | grep -q '=switch$' && echo 1 || echo 0)"
@@ -131,6 +132,33 @@ inventory() {
   json_add_object pending;json_add_string token "$(cat "$state/token")";json_add_int expires "$(cat "$state/expires")";json_close_object
  fi
  json_dump
+}
+backflow_edit() {
+ jfield enabled
+ case "$enabled" in 0|1);;*)fail 'Choose whether VLAN ID backflow is enabled.';;esac
+ if [ "$enabled" = 1 ];then
+  [ -n "$upstream" ] || fail 'No upstream WAN device was detected.'
+  put blazepiso.main.vlan_backflow 1;put blazepiso.main.vlan_backflow_device "$upstream"
+  # On a VLAN-filtered bridge, remember and tag the actual WAN member when it
+  # can be identified safely. Untagged WAN traffic remains untouched.
+  for s in $(uci show network | sed -n 's/^network\.\([^.=]*\)=bridge-vlan$/\1/p');do
+   [ "$(cg network.$s.blaze_role)" = guest ] || continue
+   parent=$(cg network.$s.device);wan_port=''
+   for candidate in "$(get network.$upstream.device)" "$upstream" wan;do
+    [ -n "$candidate" ] && [ -e "$netroot/$parent/bridge/vlan_filtering" ] && [ -e "$netroot/$parent/brif/$candidate" ] && { wan_port=$candidate;break; }
+   done
+   [ -n "$wan_port" ] || continue
+   cfg -q del_list "network.$s.ports=$wan_port:t" || :;cfg add_list "network.$s.ports=$wan_port:t";put network.$s.blaze_backflow_port "$wan_port"
+  done
+  echo "VLAN ID backflow enabled on $upstream. Tagged guest VLANs include the detected WAN member when it is part of a VLAN-filtered bridge; untagged ISP traffic is preserved."
+ else
+  del blazepiso.main.vlan_backflow;del blazepiso.main.vlan_backflow_device
+  for s in $(uci show network | sed -n 's/^network\.\([^.=]*\)=bridge-vlan$/\1/p');do
+   port=$(cg network.$s.blaze_backflow_port);[ -n "$port" ] || continue
+   cfg -q del_list "network.$s.ports=$port:t" || :;del network.$s.blaze_backflow_port
+  done
+  echo 'VLAN ID backflow disabled. Existing untagged WAN routing remains unchanged.'
+ fi
 }
 wifi_edit() {
  jfield id;jfield radio;jfield network;jfield ssid;jfield encryption;jfield password;jfield disabled;jfield hidden;jfield isolate
@@ -288,6 +316,13 @@ vlan_edit() {
   [ -n "$ports" ] || fail 'Select at least one tagged trunk port.'
   put network.$sid bridge-vlan;put network.$sid.device "$parent";put network.$sid.vlan "$vid";put network.$sid.local 1
   for port in $ports;do devname "$port" && [ -e "$netroot/$parent/brif/$port" ] || fail 'A selected trunk port is not in this bridge.';cfg add_list "network.$sid.ports=$port:t";done
+  if [ "$role" = guest ] && [ "$(get blazepiso.main.vlan_backflow)" = 1 ];then
+   wan_port=''
+   for candidate in "$(get network.$upstream.device)" "$upstream" wan;do
+    [ -n "$candidate" ] && [ -e "$netroot/$parent/brif/$candidate" ] && { wan_port=$candidate;break; }
+   done
+   if [ -n "$wan_port" ] && ! printf ' %s ' "$ports" | grep -q " $wan_port ";then cfg add_list "network.$sid.ports=$wan_port:t";put network.$sid.blaze_backflow_port "$wan_port";ports="$ports $wan_port";fi
+  fi
   # Refuse duplicate bridge/VLAN combinations even if the kernel device is down.
   for s in $(uci show network | sed -n 's/^network\.\([^.=]*\)=bridge-vlan$/\1/p');do [ "$(get network.$s.device):$(get network.$s.vlan)" != "$parent:$vid" ] || fail 'VLAN ID already configured on this bridge.';done
  else
@@ -404,7 +439,7 @@ case "$op" in
   hashes > "$review/baseline"
   request=$(cat);[ "${#request}" -le 4096 ] || fail 'Network request too large.'
   json_load "$request" || fail 'Invalid network request.';jfield kind
-  case "$kind" in subnet)summary=$(subnet_edit);;hybrid)summary=$(hybrid_edit);;vendo)summary=$(vendo_edit);;lan)summary=$(lan_edit);;wifi)summary=$(wifi_edit);;radio)summary=$(radio_edit);;wan)summary=$(wan_edit);;vlan)summary=$(vlan_edit);;remove)summary=$(remove_edit);;*)fail 'Unknown network change.';;esac
+  case "$kind" in subnet)summary=$(subnet_edit);;hybrid)summary=$(hybrid_edit);;backflow)summary=$(backflow_edit);;vendo)summary=$(vendo_edit);;lan)summary=$(lan_edit);;wifi)summary=$(wifi_edit);;radio)summary=$(radio_edit);;wan)summary=$(wan_edit);;vlan)summary=$(vlan_edit);;remove)summary=$(remove_edit);;*)fail 'Unknown network change.';;esac
   for f in network wireless blazepiso dhcp firewall;do [ ! -f "$review/after/$f" ] || cfg commit "$f";done
   token=$(hexdump -n 16 -e '16/1 "%02x"' /dev/urandom);printf '%s' "$token" > "$review/token";echo $(($(date +%s)+600)) > "$review/expires"
   json_init;json_add_string token "$token";json_add_string summary "$summary";json_dump;;

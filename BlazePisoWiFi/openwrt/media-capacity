@@ -1,0 +1,8 @@
+#!/bin/sh
+set -eu
+. /usr/lib/blazepiso/common
+edition=$(cat "$BP_HOME/edition")
+free=$(df -Pk "$BP_DATA" | awk 'END{print $4+0}')
+item=16384;total=393216;count=24
+if [ "$edition" = Full ] && [ "$free" -ge 30720 ];then item=$((free*1024-1048576));total=$item;count=256;fi
+printf '%s|%s|%s|%s\n' "$edition" "$free" "$item" "$total"

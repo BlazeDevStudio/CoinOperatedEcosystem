@@ -1,0 +1,28 @@
+#!/bin/sh
+set -eu
+. /usr/lib/blazepiso/common
+op=${1:-list};shift || true
+cron=/etc/crontabs/root;begin='# BEGIN BLAZE PISOWIFI SCHEDULES';end='# END BLAZE PISOWIFI SCHEDULES'
+write_cron(){
+ mkdir -p /etc/crontabs
+ old=$(mktemp "$BP_DATA/cron.XXXXXX");new=$(mktemp "$BP_DATA/cron.XXXXXX")
+ [ -f "$cron" ] && sed "/$begin/,/$end/d" "$cron" > "$old" || :
+ { cat "$old";echo "$begin";db "SELECT minute,kind,argument FROM schedule WHERE enabled=1 ORDER BY id" | while IFS='|' read -r minute kind arg;do
+   valid "$minute" '^([01][0-9]|2[0-3]):[0-5][0-9]$' || continue
+   hh=${minute%:*};mm=${minute#*:}
+   case "$kind" in
+    lamp_on|lamp_off) slot_id "$arg" || continue;state=1;[ "$kind" = lamp_off ] && state=0;printf '%s %s * * * printf "%%s\\n" %s > %s/remote/%s.lamp\n' "$mm" "$hh" "$state" "$BP_DATA" "$arg";;
+    restart) printf '%s %s * * * /etc/init.d/blazepiso restart >/dev/null 2>&1\n' "$mm" "$hh";;
+    reboot) printf '%s %s * * * /sbin/reboot >/dev/null 2>&1\n' "$mm" "$hh";;
+    firewall) printf '%s %s * * * %s/gate >/dev/null 2>&1\n' "$mm" "$hh" "$BP_HOME";;
+   esac
+  done;echo "$end"; } > "$new"
+ mv "$new" "$cron";rm -f "$old";killall -HUP crond 2>/dev/null || true
+}
+case "$op" in
+ list) db 'SELECT id,kind,minute,argument,enabled FROM schedule ORDER BY id';;
+ save) [ "$#" = 4 ] || exit 1;id=$1;kind=$2;minute=$3;arg=$4;valid "$id" '^[A-Za-z0-9_-]{1,32}$';valid "$kind" '^(lamp_on|lamp_off|restart|reboot|firewall)$';valid "$minute" '^([01][0-9]|2[0-3]):[0-5][0-9]$';[ "$kind" = lamp_on ] || [ "$kind" = lamp_off ] || arg=-;[ "$arg" = - ] || { slot_id "$arg" || exit 1; };actor=${REMOTE_USER:-admin};valid "$actor" '^[A-Za-z0-9_.-]{1,32}$' || actor=admin;db "INSERT INTO schedule(id,kind,minute,argument,enabled,actor,stamp) VALUES('$id','$kind','$minute','$arg',1,'$actor',unixepoch()) ON CONFLICT(id) DO UPDATE SET kind=excluded.kind,minute=excluded.minute,argument=excluded.argument,enabled=1,actor=excluded.actor,stamp=excluded.stamp";write_cron;echo Saved;;
+ delete) [ "$#" = 1 ] || exit 1;valid "$1" '^[A-Za-z0-9_-]{1,32}$';db "DELETE FROM schedule WHERE id='$1'";write_cron;echo Deleted;;
+ disable) [ "$#" = 1 ] || exit 1;valid "$1" '^[A-Za-z0-9_-]{1,32}$';db "UPDATE schedule SET enabled=0 WHERE id='$1'";write_cron;echo Disabled;;
+ *) exit 1;;
+esac

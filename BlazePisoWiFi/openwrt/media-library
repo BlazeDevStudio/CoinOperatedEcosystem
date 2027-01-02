@@ -5,6 +5,10 @@ set -eu
 mkdir -p "$BP_DATA/media"
 exec 8>"$BP_DATA/media.lock";flock -x 8
 op=${1:-list};name=${2:-}
+capacity=$(sh "$BP_HOME/media-capacity");IFS='|' read -r edition free item_limit total_limit <<EOF
+$capacity
+EOF
+count_limit=24;[ "$edition" = Full ] && [ "$free" -ge 30720 ] && count_limit=256
 if [ "$op" = list ];then
  for p in "$BP_DATA"/media/*.data;do [ -f "$p" ] || continue;n=${p##*/};printf '%s|%s\n' "${n%.data}" "$(wc -c < "$p")";done
  exit 0
@@ -14,14 +18,14 @@ case "$op" in
  load) cat "$BP_DATA/media/$name.data";;
  delete) rm -f "$BP_DATA/media/$name.data";echo 'Library item deleted. Published designs keep their embedded copy.';;
  save)
- value=$(cat);[ "${#value}" -le 32791 ] || { echo 'Asset exceeds 24 KiB.';exit 1; }
+ value=$(cat);[ "${#value}" -le "$item_limit" ] || { echo "Asset exceeds the available media limit (${item_limit} bytes).";exit 1; }
  valid "$value" '^data:(image/(png|jpeg|webp)|audio/mpeg);base64,[A-Za-z0-9+/]+={0,2}$' || { echo 'Use PNG, JPEG, WebP or MP3.';exit 1; }
- case "$value" in data:image/*)[ "${#value}" -le 21870 ] || { echo 'Image exceeds 16 KiB.';exit 1; };;esac
+ case "$value" in data:image/*) [ "${#value}" -le "$item_limit" ] || { echo 'Image exceeds the available media limit.';exit 1; };;esac
  count=$(find "$BP_DATA/media" -name '*.data' | wc -l)
- [ -f "$BP_DATA/media/$name.data" ] || [ "$count" -lt 24 ] || { echo 'Keep at most 24 library items.';exit 1; }
+ [ -f "$BP_DATA/media/$name.data" ] || [ "$count" -lt "$count_limit" ] || { echo "Keep at most $count_limit library items.";exit 1; }
  size=${#value};old=0;[ ! -f "$BP_DATA/media/$name.data" ] || old=$(wc -c < "$BP_DATA/media/$name.data")
  total=$(du -sk "$BP_DATA/media" | awk '{print $1}')
- [ $((total*1024+size-old)) -le 393216 ] || { echo 'Library is limited to 384 KiB. Export and remove unused items.';exit 1; }
+ [ $((total*1024+size-old)) -le "$total_limit" ] || { echo 'Library is full for the available writable storage. Export and remove unused items.';exit 1; }
  free=$(df -Pk "$BP_DATA" | awk 'END{print $4}')
  [ $((free*1024-size)) -ge 524288 ] || { echo 'Keep 512 KiB free for accounting.';exit 1; }
  tmp=$(mktemp "$BP_DATA/media/.new.XXXXXX");trap 'rm -f "$tmp"' EXIT

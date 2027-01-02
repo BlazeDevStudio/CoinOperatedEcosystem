@@ -1,0 +1,24 @@
+#!/bin/sh
+set -eu
+export LC_ALL=C
+printf '%s\n' 'category|node|vendor|product|driver|state'
+for d in /sys/bus/usb/devices/*;do
+ [ -d "$d" ] || continue
+ case "$(basename "$d")" in *:*) continue;; esac
+ [ -f "$d/idVendor" ] || continue
+ node=$(basename "$d");vendor=$(cat "$d/idVendor" 2>/dev/null || echo '?');product=$(cat "$d/product" 2>/dev/null || echo 'USB device');driver=$(basename "$(readlink "$d/driver" 2>/dev/null || echo none)")
+ printf 'usb|%s|%s|%s|%s|present\n' "$node" "$vendor" "$product" "$driver"
+done
+for d in /sys/class/net/*;do
+ [ -e "$d/device" ] || continue
+ parent=$(readlink -f "$d/device" 2>/dev/null || true)
+ case "$parent" in */usb*/*) printf 'network|%s|%s|USB network interface|%s|present\n' "$(basename "$d")" "$(basename "$d")" "$(basename "$(readlink "$d/device/driver" 2>/dev/null || echo none)")";; esac
+done
+for d in /dev/ttyUSB* /dev/ttyACM*;do
+ [ -e "$d" ] || continue
+ printf 'serial|%s|unknown|USB serial|unknown|present\n' "$d"
+done
+for d in /dev/sd? /dev/sd??;do
+ [ -e "$d" ] || continue
+ printf 'storage|%s|unknown|USB block device|unknown|present\n' "$d"
+done

@@ -6,7 +6,7 @@ function persist(key,value){try{localStorage.setItem(key,JSON.stringify(value));
 function fresh(){
  const now=Date.now();
  const sales=[['slot1',3,360],['slot1',2,110],['slot2',5,80],['slot1',1,12]].map(([slot,n,minutes])=>({slot,stamp:now-minutes*60000,pulses:n,cents:n*100,seconds:n*600}));
- return {seconds:600,cents:100,theme:{...factoryTheme},slots:{slot1:'esp',slot2:'usb'},sales,
+ return {seconds:600,cents:100,theme:{...factoryTheme},slots:{slot1:'esp',slot2:'usb'},macPolicies:{},sales,
  sessions:[{mac:demoMac,ip:'12.6.20.21',end:0,held:0},{mac:'02:00:00:00:00:32',ip:'12.6.20.32',end:now+1340000,held:0},{mac:'02:00:00:00:00:45',ip:'12.6.20.45',end:0,held:720}],vouchers:{},band:[0,0]};
 }
 let station=getSaved(stateKey,null)||fresh();
@@ -47,13 +47,13 @@ function changeAccount(body){
  if(a==='accounts remove'){delete station.roles[old];demand(old!==actor,'You are currently using this account.');demand(users.delete(old),'Account unavailable.');return 'Removed';}
  demand(a==='accounts add'||users.has(old),'Account unavailable.');
  demand((a==='accounts edit'&&name===old)||!users.has(name),'That username is already in use.');
- demand((!pass&&a==='accounts edit')||(pass.length>=8&&pass.length<=128),'Use 8â€“128 characters.');
+ demand((!pass&&a==='accounts edit')||(pass.length>=8&&pass.length<=128),'Use 8–128 characters.');
  const value=pass||users.get(old);if(a==='accounts edit'){users.delete(old);if(actor===old)actor=name;}
  users.set(name,value);return 'Saved';
 }
 async function mockAdmin(body){
  const first=body.split('\n')[0],op=first.split(' ')[0],action=op==='accounts'?first.replace(' ','-'):op;
- const changes=new Set('media-save media-delete domain-save domain-delete transfer-apply accounts-add accounts-edit accounts-remove accounts-role themes-save themes-delete net-apply net-confirm net-rollback coin-terms-save coin-terms-reset session-policy-save session-policy-reset system-action restore-apply bonus-save bonus-delete voucher-plan-save voucher-plan-delete voucher-plan-issue slot-rate-save slot-rate-reset customer-label-save controller-label-save voucher-policy-save appearance-save coin-policy-save session-manage voucher-batch lamp-save system-save publish rate revoke voucher remote-lamp remote-approve remote-save map-slot serial-reset bandwidth'.split(' '));
+ const changes=new Set('media-save media-delete domain-save domain-delete transfer-apply accounts-add accounts-edit accounts-remove accounts-role themes-save themes-delete net-apply net-confirm net-rollback coin-terms-save coin-terms-reset session-policy-save session-policy-reset system-action restore-apply bonus-save bonus-delete voucher-plan-save voucher-plan-delete voucher-plan-issue slot-rate-save slot-rate-reset customer-label-save controller-label-save voucher-policy-save appearance-save coin-policy-save session-manage voucher-batch lamp-save system-save publish rate revoke voucher remote-lamp remote-approve remote-save map-slot serial-reset bandwidth slot-delete scheduler-save scheduler-delete scheduler-disable'.split(' '));
  let entry;if(changes.has(action)){station.adminAudit??=[];entry=[station.auditSequence=(station.auditSequence||0)+1,new Date().toLocaleString(),actor,action,'requested'];station.adminAudit.unshift(entry);station.adminAudit=station.adminAudit.slice(0,500);remember();}
  try{const result=await mockAdminImpl(body);if(entry)entry[4]='completed';return result;}catch(e){if(entry)entry[4]='denied';throw e;}finally{if(entry)remember();}
 }
@@ -88,6 +88,13 @@ async function mockAdminImpl(body){
   demand(fingerprint===transferReview.fingerprint,'Source changed since review. Review again.');station.transfers??=[];station.transfers.push([new Date().toLocaleString(),from,to,left(source),actor]);dest.end=source.end;dest.held=source.held;source.end=0;source.held=0;station.customerPolicies??={};station.customerPolicies[to]={...policy};delete station.customerPolicies[from];transferReview=null;remember();return 'Session moved once in the offline preview.';
  }
  case 'usb-diagnostics':return 'Offline fixture: USB-to-RS232 adapter detected, driver pl2303, /dev/ttyUSB0. No real USB access. Modem-line coin input is not the POLL/COIN/ACK protocol.';
+ case 'usb-inventory':return 'category|node|vendor|product|driver|state\nserial|/dev/ttyUSB0|Prolific|USB-RS232 adapter|pl2303|present\nnetwork|eth2|Realtek|USB Ethernet|r8152|present';
+ case 'gpio-inventory':return 'chip|line|name|state\ngpiochip0|16|coin-input|free\ngpiochip0|13|acceptor-enable|free\ngpiochip0|0|system-led|used';
+ case 'media-capacity':return 'Full|65536|66060288|66060288';
+ case 'scheduler-list':return Object.entries(station.schedules||{}).map(([id,v])=>[id,...v].join('|')).join('\n');
+ case 'scheduler-save':{const [,id,kind,minute,arg]=body.split(' ');demand(/^[A-Za-z0-9_-]{1,32}$/.test(id)&&/^(lamp_on|lamp_off|restart|reboot|firewall)$/.test(kind)&&/^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(minute),'Invalid schedule.');station.schedules??={};station.schedules[id]=[kind,minute,arg,1];remember();return 'Schedule saved in the offline preview.';}
+ case 'scheduler-delete':delete (station.schedules||{})[a];remember();return 'Schedule deleted.';
+ case 'scheduler-disable':if(station.schedules?.[a])station.schedules[a][3]=0;remember();return 'Schedule disabled.';
  case 'admin-audit':return (station.adminAudit||[]).map(r=>r.join('|')).join('\n');
  case 'coin-terms':return ['default',...Object.keys(station.slots)].map(id=>[id,...coinTerms(id),id==='default'||station.coinTerms?.[id]?1:0].join('|')).join('\n');
  case 'coin-terms-save':case 'coin-terms-reset':{
@@ -99,7 +106,7 @@ async function mockAdminImpl(body){
  case 'session-policy-list':return station.sessions.map(policyRow).join('\n');
  case 'session-policy-log':return (station.customerPolicyLog||[]).slice().reverse().slice(0,200).map(r=>r.join('|')).join('\n');
  case 'session-policy-save':case 'session-policy-reset':{
-  demand(station.sessions.some(s=>s.mac===a),'Choose an existing customer.');demand(a!==demoMac||!coinWindow||coinWindow.done||coinWindow.expires<=Date.now(),'Finish this customerâ€™s active coin purchase before changing limits.');
+  demand(station.sessions.some(s=>s.mac===a),'Choose an existing customer.');demand(a!==demoMac||!coinWindow||coinWindow.done||coinWindow.expires<=Date.now(),'Finish this customer’s active coin purchase before changing limits.');
   station.customerPolicies??={};const p={...customerPolicy(a)};
   if(op==='session-policy-reset')p.used=0;else{const [,owner,deadline,quota,up,down]=body.split(' ');Object.assign(p,{deadline:num(deadline,0,4102444800),quota:num(quota,0,1099511627776),up:num(up,0,1000000),down:num(down,0,1000000)});demand(!p.deadline||p.deadline*1000>Date.now(),'Choose a future validity deadline.');}
   station.customerPolicies[a]=p;station.customerPolicyLog??=[];station.customerPolicyLog.push([new Date().toLocaleString(),a,op==='session-policy-reset'?'reset':'save',actor]);remember();return 'Customer policy saved. Offline traffic simulation uses these limits.';
@@ -156,19 +163,20 @@ async function mockAdminImpl(body){
  case 'session-manage':{
   const s=station.sessions.find(s=>s.mac===b);demand(s,'Choose a session.');
   demand(b!==demoMac||!coinWindow||coinWindow.done||coinWindow.expires<=Date.now(),'Finish active coin collection before changing its time.');
-  if(a==='add'){const seconds=num(body.split(' ')[3],1,2592000);if(s.held)s.held+=seconds;else s.end=Math.max(Date.now(),s.end)+seconds*1000;station.adjustments??=[];station.adjustments.push([new Date().toLocaleString(),b,seconds,actor]);}
+   if(a==='allow'||a==='block'){station.macPolicies??={};station.macPolicies[b]=a;}
+   else if(a==='add'){const seconds=num(body.split(' ')[3],1,2592000);if(s.held)s.held+=seconds;else s.end=Math.max(Date.now(),s.end)+seconds*1000;station.adjustments??=[];station.adjustments.push([new Date().toLocaleString(),b,seconds,actor]);}
   else if(a==='pause'){demand(!s.held&&left(s)>0,'Session is not active.');s.held=left(s);s.end=0;}
   else if(a==='resume'){demand(s.held,'Session is not paused.');s.end=Date.now()+s.held*1000;s.held=0;}
   else if(a==='revoke'){s.end=s.held=0;}break;
  }
  case 'chart':return Array.from({length:7},(_,i)=>{const d=new Date();d.setDate(d.getDate()-6+i);const day=[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-'),rows=station.sales.filter(s=>new Date(s.stamp).toDateString()===d.toDateString());return [day,rows.length,rows.reduce((n,s)=>n+s.cents,0)].join('|');}).join('\n');
  case 'report-range':{const slot=body.split(' ')[3],rows=station.sales.map((s,i)=>({...s,id:i+1})).filter(s=>{const d=new Date(s.stamp),date=[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');return date>=a&&date<=b&&(slot==='all'||s.slot===slot);});return [rows.length+'|'+rows.reduce((n,s)=>n+s.cents,0),...rows.reverse().slice(0,2000).map(s=>[s.id,new Date(s.stamp).toLocaleString(),s.slot,s.pulses,s.cents,s.seconds].join('|'))].join('\n');}
- case 'voucher-batch':{const seconds=num(a,1,2592000),count=num(b,1,100),rows=[];for(let i=0;i<count;i++){const code=await mockAdmin('voucher '+seconds);rows.push([code,seconds,new Date().toLocaleString()].join('|'));}return rows.join('\n');}
+ case 'voucher-batch':{const seconds=num(a,1,2592000),count=num(b,1,100),length=num(body.split(' ')[3]||'12',3,64),rows=[];for(let i=0;i<count;i++){let code;do{code=Array.from(crypto.getRandomValues(new Uint8Array(length)),v=>'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789'[v%62]).join('');}while(Object.hasOwn(station.vouchers,code));station.vouchers[code]=seconds;station.issued??={};station.issued[code]={id:Object.keys(station.issued).length+1,seconds,status:'Unused'};rows.push([code,seconds,new Date().toLocaleString()].join('|'));}remember();return rows.join('\n');}
  case 'lamp-get':return station.lamps?.[a]||'0 18:00 06:00';
  case 'lamp-save':station.lamps??={};station.lamps[a]=body.split(' ').slice(2).join(' ');break;
  case 'collection-log':return (station.ends||[]).map(x=>x.join('|')).join('\n');
  case 'adjustment-log':return (station.adjustments||[]).map(x=>x.join('|')).join('\n');
- case 'media-save':{const name=a.split('\n')[0],value=body.slice(body.indexOf('\n')+1).trim();if(!/^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$/.test(name)||!/^data:(image\/(png|jpeg|webp)|audio\/mpeg);base64,[A-Za-z0-9+/]+={0,2}$/.test(value)||value.length>(value.startsWith('data:image/')?21870:32791))throw Error('Invalid media name, type or size.');station.mediaLibrary??={};if(!Object.hasOwn(station.mediaLibrary,name)&&Object.keys(station.mediaLibrary).length>=24)throw Error('Keep at most 24 library items.');if(Object.values(station.mediaLibrary).reduce((n,v)=>n+v.length,0)+value.length-(station.mediaLibrary[name]?.length||0)>393216)throw Error('Media library full.');station.mediaLibrary[name]=value;remember();return 'Media saved. Apply to a draft, then publish.';}
+ case 'media-save':{const name=a.split('\n')[0],value=body.slice(body.indexOf('\n')+1).trim();if(!/^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$/.test(name)||!/^data:(image\/(png|jpeg|webp)|audio\/mpeg);base64,[A-Za-z0-9+/]+={0,2}$/.test(value)||value.length>66060288)throw Error('Invalid media name, type or size.');station.mediaLibrary??={};if(!Object.hasOwn(station.mediaLibrary,name)&&Object.keys(station.mediaLibrary).length>=256)throw Error('Media library item limit reached.');if(Object.values(station.mediaLibrary).reduce((n,v)=>n+v.length,0)+value.length-(station.mediaLibrary[name]?.length||0)>66060288)throw Error('Media library full for the simulated writable storage.');station.mediaLibrary[name]=value;remember();return 'Media saved. Apply to a draft, then publish.';}
  case 'media-list':return Object.entries(station.mediaLibrary||{}).map(([n,v])=>n+'|'+v.length).join('\n');
  case 'media-load':if(!station.mediaLibrary?.[a])throw Error('Media not found.');return station.mediaLibrary[a];
  case 'media-delete':delete (station.mediaLibrary||{})[a];remember();return 'Library item deleted. Published designs keep their embedded copy.';
@@ -197,8 +205,9 @@ async function mockAdminImpl(body){
  case 'remote-get':return station.remote?.[a]||'E0 B3 12 13 1 1 40 400 4 5 39 16 2 14 16 1 -1 0';
  case 'remote-save':station.remote??={};station.remote[a]='E'+body.split(' ')[2]+' B3 '+body.split(' ').slice(3).join(' ');return 'Saved';
  case 'slot-details':return Object.entries(station.slots).map(([id,mode])=>{const sales=station.sales.filter(s=>s.slot===id);return [id,mode,'online',sales.length,sales.reduce((n,s)=>n+s.cents,0)].join('|');}).join('\n');
+ case 'slot-delete':{demand(Object.hasOwn(station.slots,a),'Coin slot not found.');demand(a!=='slot1','Keep at least one demo slot.');delete station.slots[a];if(station.slotRates)delete station.slotRates[a];return 'Slot '+a+' removed. Historical sales remain in the ledger.';}
  case 'slot-devices':return 'esp wireless\nnative modem\nserial /dev/ttyS2\nusb /dev/ttyUSB0\ngpio /dev/gpiochip0';
- case 'serial-settings':return 'mapping='+(station.serialMappings?.[a]||station.slots[a]||'unconfigured')+'\ncapture='+(station.serialFaults?.[a]?'fault â€” reconcile physical coins':'simulated online')+'\npending_batches=0';
+ case 'serial-settings':return 'mapping='+(station.serialMappings?.[a]||station.slots[a]||'unconfigured')+'\ncapture='+(station.serialFaults?.[a]?'fault — reconcile physical coins':'simulated online')+'\npending_batches=0';
  case 'serial-reset':demand(!coinWindow||coinWindow.done||coinWindow.slot!==a,'Close the active purchase first.');if(station.serialFaults)delete station.serialFaults[a];break;
  case 'map-slot':{
   demand(/^[A-Za-z0-9_-]{1,32}$/.test(a)&&!Object.hasOwn(Object.prototype,a),'Enter a valid slot name.');demand(['esp','serial','usb','gpio'].includes(b),'Select a connection.');
@@ -278,7 +287,7 @@ function validateMockBackup(data){
  if(s.idle!==undefined)demand(integer(s.idle,30,600),'Invalid inactivity window.');
  if(s.appearance!==undefined)demand(Array.isArray(s.appearance)&&s.appearance.length===4&&s.appearance.slice(0,3).every(c=>/^#[a-f0-9]{6}$/i.test(c))&&['compact','comfortable'].includes(s.appearance[3]),'Invalid appearance.');
  if(s.band!==undefined)demand(Array.isArray(s.band)&&s.band.length===2&&s.band.every(n=>integer(n,0,1000000)),'Invalid bandwidth.');
- demand(object(s.theme)&&Object.keys(s.theme).every(k=>Object.hasOwn(factoryTheme,k)&&typeof s.theme[k]==='string')&&new TextEncoder().encode(JSON.stringify(s.theme)).length<=196608,'Invalid portal design.');
+ demand(object(s.theme)&&Object.keys(s.theme).every(k=>Object.hasOwn(factoryTheme,k)&&typeof s.theme[k]==='string')&&new TextEncoder().encode(JSON.stringify(s.theme)).length<=33554432,'Invalid portal design.');
 }
 
 function simulateDomainAccess(host,owner=demoMac,port=443){

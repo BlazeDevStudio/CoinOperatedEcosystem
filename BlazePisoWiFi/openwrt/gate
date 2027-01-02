@@ -29,11 +29,15 @@ table inet blazepiso {
  set domain_block { type ipv4_addr; }
  set paid { type ipv4_addr . ether_addr; flags timeout; }
  set paid_ips { type ipv4_addr; flags timeout; }
+ set mac_allow { type ether_addr; }
+ set mac_block { type ether_addr; }
  chain captive {
   type nat hook prerouting priority -105; policy accept;
+  iifname @guest_links ether saddr @mac_block drop
   iifname @guest_links ip daddr @portal_addresses tcp dport 443 dnat ip to $address:8448
   iifname @guest_links ip daddr @portal_addresses tcp dport 80 dnat ip to $address:8088
-  iifname @guest_links ip daddr @domain_allow tcp dport { 80, 443 } return
+   iifname @guest_links ip daddr @domain_allow tcp dport { 80, 443 } return
+   iifname @guest_links ether saddr @mac_allow return
   iifname @guest_links ip saddr . ether saddr @paid return
   iifname @guest_links tcp dport 80 dnat ip to $address:8088
  }
@@ -41,6 +45,7 @@ table inet blazepiso {
   type filter hook forward priority -5; policy accept;
 $source_rules
   iifname @guest_links ip daddr @domain_block drop
+   iifname @guest_links ether saddr @mac_block drop
   iifname @guest_links oifname @guest_links drop
   oifname @guest_links ip saddr @domain_block drop
   oifname @guest_links ip saddr @domain_allow tcp sport { 80, 443 } ct state established,related accept
@@ -49,6 +54,7 @@ $source_rules
   iifname @guest_links oifname != "$uplink" drop
   iifname @guest_links ip daddr { 0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16, 224.0.0.0/4 } drop
   iifname @guest_links ip daddr @domain_allow tcp dport { 80, 443 } meta mark set meta mark | 0x00400000 accept
+   iifname @guest_links ether saddr @mac_allow meta mark set meta mark | 0x00400000 accept
   iifname @guest_links ip saddr . ether saddr @paid meta mark set meta mark | 0x00400000 accept
   iifname @guest_links drop
  }
@@ -64,7 +70,12 @@ while :; do
  sh "$BP_HOME/domain-rules" sync || exit 1
  auth=$(BP_POLICY_LOCKED=1 sh "$BP_HOME/session-policy" sync) || exit 1
  neighbors=$(guest_neighbors) || exit 1
- { echo 'flush set inet blazepiso paid'; echo 'flush set inet blazepiso paid_ips'
+  { echo 'flush set inet blazepiso paid'; echo 'flush set inet blazepiso paid_ips'; echo 'flush set inet blazepiso mac_allow'; echo 'flush set inet blazepiso mac_block'
+    for policy in allow block;do
+     db "SELECT mac FROM mac_policy WHERE action='$policy'" | while IFS= read -r mac;do
+      [ -n "$mac" ] && mac_ok "$mac" && echo "add element inet blazepiso mac_$policy { $mac }"
+     done
+    done
    printf '%s\n' "$auth" | while IFS='|' read -r ip mac ttl;do
     [ -n "$ip" ] || continue
     ip_ok "$ip" && mac_ok "$mac" && uint "$ttl" 5 || exit 1

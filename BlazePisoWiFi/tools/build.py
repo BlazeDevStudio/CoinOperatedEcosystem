@@ -18,7 +18,7 @@ def package(edition, out, verifier=None, portal_template=None, serial_native=Non
         files["payload/initial-admin.hash"] = verifier
     for name in ("common","schema.sql"):
         add("payload/"+name, "core/"+name)
-    for name in ("media-library","network-diagnostics","serial-device","serial-pulses","serial-account","serial-settings","gate","vendo-network","usb-diagnostics","domain-rules","session-transfer","radio-hardware","admin-audit","session-policy","plan-terms","service","driver","apply-schema","remote-config","admin-operations","management-extra","benefits","access-policy","network-settings","network-recover","lamp-state","system-settings","system-actions","backup","restore","restore-web","bandwidth","configure-driver","accounts","web-access","set-address","check-web"):
+    for name in ("media-library","media-capacity","network-diagnostics","serial-device","serial-pulses","serial-account","serial-settings","gate","vendo-network","usb-diagnostics","usb-inventory","gpio-inventory","slot-delete","scheduler","domain-rules","session-transfer","radio-hardware","admin-audit","session-policy","plan-terms","service","driver","apply-schema","remote-config","admin-operations","management-extra","benefits","access-policy","network-settings","network-recover","lamp-state","system-settings","system-actions","backup","restore","restore-web","bandwidth","configure-driver","accounts","web-access","set-address","check-web"):
         add("payload/"+name,"openwrt/"+name)
     for name in ("uninstall.sh","probe.sh","install.sh"):
         add(name, "openwrt/"+name)
@@ -53,6 +53,7 @@ def package(edition, out, verifier=None, portal_template=None, serial_native=Non
     add("payload/admin/slots.js","portal/slots.js")
     add("payload/admin/accounts.js","portal/accounts.js")
     add("payload/admin/designer.js","portal/designer.js")
+    add("payload/admin/hardware.js","portal/hardware.js")
     owner_html = None
     if portal_template and edition!="UltraLight":
         owner_html, css, animation, raw_template, raw_css = owner_portal(portal_template, (ROOT/"portal/customer.html").read_text(encoding="utf-8"))
@@ -91,7 +92,7 @@ def package(edition, out, verifier=None, portal_template=None, serial_native=Non
         files['payload/admin/index.html']=files['payload/admin/admin/index.html']=compact.encode()
         add('payload/admin/admin.js','portal/ultra-admin.js')
         add('payload/admin/station.css','portal/ultra.css')
-        for name in ['slots.js','management.js','network.js','operations.js','benefits.js','studio.js','designer.js']:
+        for name in ['slots.js','management.js','network.js','operations.js','benefits.js','studio.js','designer.js','hardware.js']:
             del files['payload/admin/'+name]
         del files['payload/customer/lpb.js']
         files['payload/customer/index.html']=files['payload/customer/index.html'].replace(b'<script src="/lpb.js"></script>',b'')

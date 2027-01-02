@@ -1,0 +1,11 @@
+#!/bin/sh
+set -eu
+. /usr/lib/blazepiso/common
+slot_id "${1:-}" || { echo 'Invalid slot'; exit 1; }
+id=$1
+[ "$(db "SELECT count(*) FROM slot WHERE id='$id'")" = 1 ] || { echo 'Coin slot not found'; exit 1; }
+[ "$(db "SELECT count(*) FROM slot WHERE id='$id' AND target IS NOT NULL AND until_at>unixepoch()")" = 0 ] || { echo 'Finish the active coin collection first.'; exit 1; }
+db "BEGIN IMMEDIATE;DELETE FROM slot_rate WHERE slot='$id';DELETE FROM controller_label WHERE slot='$id';DELETE FROM collection WHERE slot='$id';DELETE FROM slot WHERE id='$id';COMMIT;"
+rm -f "$BP_DATA/keys/$id" "$BP_DATA/remote/$id" "$BP_DATA/remote/$id.schedule" "$BP_DATA/remote/$id.lamp"
+rm -f "$BP_DATA/serial/$id" "$BP_DATA/gpio/$id" "$BP_DATA/usb/$id"
+echo "Slot $id removed. Historical sales remain in the ledger."

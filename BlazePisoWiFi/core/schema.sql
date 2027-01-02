@@ -92,6 +92,8 @@ CREATE TRIGGER grant_time AFTER INSERT ON receipt BEGIN
  UPDATE slot SET target=NULL,owner=NULL,ip=NULL,until_at=0 WHERE id=NEW.slot AND target=NEW.target;
 END;
 CREATE TABLE IF NOT EXISTS voucher(code TEXT PRIMARY KEY, seconds INTEGER NOT NULL CHECK(seconds BETWEEN 1 AND 2592000), used TEXT);
+CREATE TABLE IF NOT EXISTS mac_policy(mac TEXT PRIMARY KEY,action TEXT NOT NULL CHECK(action IN ('allow','block')),actor TEXT NOT NULL,stamp INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS schedule(id TEXT PRIMARY KEY,kind TEXT NOT NULL,minute TEXT NOT NULL,argument TEXT NOT NULL,enabled INTEGER NOT NULL DEFAULT 1,actor TEXT NOT NULL,stamp INTEGER NOT NULL);
 DROP TRIGGER IF EXISTS voucher_access_terms;
 CREATE TRIGGER voucher_access_terms AFTER UPDATE OF used ON voucher WHEN OLD.used IS NULL AND NEW.used IS NOT NULL BEGIN
  INSERT INTO access_grant SELECT 'voucher:'||NEW.code,NEW.used,unixepoch(),CASE WHEN validity=0 THEN 0 ELSE unixepoch()+validity END,quota FROM voucher_terms WHERE code=NEW.code AND (validity>0 OR quota>0);

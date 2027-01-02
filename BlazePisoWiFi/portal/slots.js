@@ -12,7 +12,8 @@
    const data=await command('slot-details');
    for(const line of data.split('\n').filter(Boolean)){
     const [id,mode,state,n,cents]=line.split('|'),row=rows.insertRow();
-    for(const value of [id,mode,state,n,cash(cents)])row.insertCell().textContent=value;
+     for(const value of [id,mode,state,n,cash(cents)])row.insertCell().textContent=value;
+     const remove=row.insertCell(),button=document.createElement('button');button.type='button';button.textContent='Delete';button.onclick=async()=>{if(!confirm('Remove '+id+'? Historical sales remain.'))return;try{status.textContent=await command('slot-delete '+id);await refresh();await loadControllers();}catch(e){status.textContent=e.message;}};remove.append(button);
     const cell=row.insertCell();
     if(mode==='esp'){
      const setup=document.createElement('button');setup.textContent='Configure pins';setup.onclick=()=>{sessionStorage.setItem('blaze-controller',id);location.hash='#subvendos';};cell.append(setup);

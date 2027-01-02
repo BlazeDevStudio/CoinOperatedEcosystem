@@ -1,4 +1,8 @@
-# Blaze PisoWiFi 0.7.0-lab.26
+# Blaze PisoWiFi 0.7.0-lab.27
+
+## Lab.27 admin, portal and network update
+
+Lab.27 keeps router installation and ESP8266 flashing paused while making the LPB/EasyWiFi reconciliation functional in the shared build and offline preview. The portal editor loads the published HTML/CSS directly, supports named themes and a measured-storage media library, and accepts Full-edition designs up to the writable overlay reserve. VLAN backflow now uses the reviewed network-change flow, while direct guest ports remain limited to genuinely unassigned physical interfaces. USB/GPIO inventories, slot cleanup, scheduling, MAC allow/block policy, WAN speed-test controls and clearer external-AP explanations are included. See [the lab.27 results](docs/Lab27-Admin-Portal.md).
 
 ## Lab.26 portal source and external AP setup
 
