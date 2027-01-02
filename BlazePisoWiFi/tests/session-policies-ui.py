@@ -7,6 +7,7 @@ with sync_playwright() as w:
  p=b.new_page(viewport={'width':1440,'height':1000});errors=[];p.on('pageerror',lambda e:errors.append(str(e)))
  p.goto((out/'BlazePisoWiFi-Interactive-Admin.html').as_uri()+'#sessions')
  p.locator('#customer-policy-owner').select_option('02:00:00:00:00:21')
+ p.locator('#customer-policy-up-unit').select_option('KiBs');p.locator('#customer-policy-down-unit').select_option('KiBs')
  p.locator('#customer-policy-quota').fill('2');p.locator('#customer-policy-up').fill('128');p.locator('#customer-policy-down').fill('256')
  p.locator('#customer-policy-form button').click();p.locator('#customer-policy-status').filter(has_text='saved').wait_for()
  p.evaluate("mockAdmin('session-manage add '+demoMac+' 600')")

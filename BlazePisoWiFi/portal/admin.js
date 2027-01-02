@@ -23,7 +23,7 @@ async function command(body){
 async function refresh(){
  const [summary,info]=await Promise.all([command('summary'),command('overview')]);
  const [rate,total,...sessions]=summary.split('\n');const [sec,cents]=rate.split('|'),[count,sales]=total.split('|');
- el('seconds').value=sec;el('cents').value=cents;el('current-rate').textContent=cash(cents)+' for '+duration(Number(sec));
+ BlazeUnits.set('seconds',sec);BlazeUnits.set('cents',cents);el('current-rate').textContent=cash(cents)+' for '+duration(Number(sec));
  el('sales').textContent=cash(sales);el('transactions').textContent=count+' transactions';
  const parsed=sessions.filter(Boolean).map(x=>x.split('|'));el('paid').textContent=parsed.filter(x=>Number(x[2])>0&&Number(x[3])===0).length;
  const rows=el('clients');rows.replaceChildren();for(const [mac,ip,s,p] of parsed){const tr=rows.insertRow();for(const v of [mac,ip,duration(Number(s)),Number(p)?'Paused':Number(s)?'Active':'Expired'])tr.insertCell().textContent=v}
@@ -42,7 +42,7 @@ async function act(action){try{
  if(/^(rate |revoke |pair )/.test(action))await refresh();
  }catch(e){el('result').textContent=e.message}}
 for(const b of document.querySelectorAll('[data-action]'))b.onclick=()=>act(b.dataset.action);
-for(const b of document.querySelectorAll('[data-form]'))b.onclick=()=>{const [action,...args]=b.dataset.form.split(' ');act([action,...args.map(k=>el(k).value.trim())].join(' '))};
+for(const b of document.querySelectorAll('[data-form]'))b.onclick=()=>{try{const [action,...args]=b.dataset.form.split(' ');act([action,...args.map(k=>BlazeUnits.read(k))].join(' '));}catch(e){el('result').textContent=e.message;}};
 el('refresh').onclick=()=>refresh().catch(e=>el('result').textContent=e.message);
 window.addEventListener('hashchange',selectPage);selectPage();el('refresh').click();
 
@@ -137,7 +137,7 @@ el('system-settings').onsubmit=async event=>{
 };
 async function loadNetworkSettings(){
  if(location.hash!=='#network')return;
- try{const [total,per]=(await command('bandwidth-get')).split(/\s+/);el('totalrate').value=total;if(el('clientrate'))el('clientrate').value=per;}
+ try{const [total,per]=(await command('bandwidth-get')).split(/\s+/);BlazeUnits.set('totalrate',total);if(el('clientrate'))BlazeUnits.set('clientrate',per);}
  catch(e){el('result').textContent=e.message;}
 }
 for(const fn of [loadSystemSettings,loadNetworkSettings]){window.addEventListener('hashchange',fn);el('refresh').addEventListener('click',fn);fn();}

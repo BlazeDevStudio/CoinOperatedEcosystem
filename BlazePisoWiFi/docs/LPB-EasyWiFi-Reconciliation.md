@@ -123,3 +123,10 @@ Offline dependency bundles now cover the three documented release/architecture p
 ## Lab.28 financial migration
 
 Added a real data-only customer/sales/voucher migration for a fresh destination, including preview modelling. Remaining purchased time is frozen as paused credit, historical receipt identities and used-voucher state are retained, and the destination hardware/accounts/network remain local. Empty-destination checks, review ownership/expiry, private staging, a saved recovery ledger and a common ledger lock protect the swap. It does not merge operating stores, synchronize live routers or implement general disaster recovery. Short-code voucher redemption/management now matches batch generation. Larger requested identity, scheduling, GPIO and unit-selector gaps remain open.
+
+
+## Lab.29 operator input units
+
+Coin rate inputs now expose minutes/hours and pesos, alongside seconds/centavos for existing operators. Overrides share the same integer conversion; money/time are never silently rounded. Station and per-user speed inputs use Mbps/Kbps with a visible effective native limit. Zero remains unlimited, and sub-minimum positive values are refused. Browser unit preferences persist without changing stored accounting. Full voucher time units and compact-edition coin rates use this same shared implementation. Native tests apply captured UI commands to the packaged API, accounting and nftables helpers. The portal preview consumes canonical seconds/centavos, and studio tests pass with the new controls.
+
+Still outstanding: secure customer identity across randomized MACs and locations, broader scheduler actions, writable GPIO, general file management, online portal assets, merging active financial stores and other previously tracked gaps. No router deployment, ESP flashing or physical speed measurement was performed.

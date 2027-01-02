@@ -28,7 +28,7 @@
   function preview(){
     if (!saved || !frame.contentWindow) return;
     const gateway=el('gateway').textContent.replace(/^https?:\/\//,'').replace(/\/$/,'');
-    frame.contentWindow.postMessage({type:'blazePreview',theme:values(),rate:el('seconds').value+'|'+el('cents').value,gateway},location.origin);
+    frame.contentWindow.postMessage({type:'blazePreview',theme:values(),rate:(BlazeUnits.stored('seconds')||600)+'|'+(BlazeUnits.stored('cents')||100),gateway},location.origin);
   }
   function fill(theme){
     for(const key of Object.keys(studio.extra))studio.extra[key]=theme[key]??(key.endsWith('_enabled')?'1':'');
@@ -57,7 +57,7 @@
   }
   palette.onchange=()=>{if(palettes[palette.value]){[form.elements.accent.value,form.elements.accent2.value]=palettes[palette.value];preview();}};
   form.oninput=event=>{if(event.target.name==='accent'||event.target.name==='accent2')palette.value='';msg.textContent='Unpublished changes';preview();};
-  frame.addEventListener('load',preview);
+  frame.addEventListener('load',preview);window.addEventListener('blaze-refresh',preview);
   async function load(){
     if(location.hash!=='#designer'||saved||loading)return;
     loading=true;

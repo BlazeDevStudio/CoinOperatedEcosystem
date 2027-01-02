@@ -1,4 +1,10 @@
-# Blaze PisoWiFi 0.7.0-lab.28
+# Blaze PisoWiFi 0.7.0-lab.29
+
+## Lab.29 easier coin and bandwidth units
+
+Coin rates now accept seconds, minutes or hours and pesos or centavos, with a live five-pulse example. Per-controller rates use the same controls. Bandwidth settings accept Mbps, Kbps or advanced KiB/s for station caps, Full-edition default client caps and individual customer directions. Existing stored values and native accounting/enforcement units are preserved. Full voucher creation also has time units. The real dashboard and offline preview share the converter, including UltraLight coin rates.
+
+Money and time conversions must resolve to whole centavos/seconds. Speed caps round down to the router's whole-KiB/s step and show the effective limit; a positive value below that step is refused rather than becoming unlimited. Existing odd-second rates survive loading and switching units without rounding. Unit preferences are local to the browser. See [lab.29 usage, storage and test results](docs/Lab29-Operator-Units.md). Installation and ESP flashing remain paused; no physical throughput claim is made.
 
 ## Lab.28 customer credit and sales migration
 

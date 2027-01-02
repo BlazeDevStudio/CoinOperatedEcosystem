@@ -50,6 +50,7 @@ def package(edition, out, verifier=None, portal_template=None, serial_native=Non
     add("payload/customer/cgi-bin/theme","openwrt/public-theme")
     add("payload/customer/customer.css","portal/customer.css")
     add("payload/customer/lpb.js","portal/lpb.js")
+    add("payload/admin/units.js","portal/units.js")
     add("payload/admin/slots.js","portal/slots.js")
     add("payload/admin/accounts.js","portal/accounts.js")
     add("payload/admin/designer.js","portal/designer.js")
