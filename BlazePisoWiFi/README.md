@@ -1,4 +1,12 @@
-# Blaze PisoWiFi 0.7.0-lab.24
+# Blaze PisoWiFi 0.7.0-lab.25
+
+## Lab.25 offline dependencies, media library and simpler VLANs
+
+The Windows installer now embeds matching OpenWrt dependency packages for 25.12.2 mips_24kc and mipsel_24kc (APK), and 24.10.1 mipsel_24kc (OPKG). It uses the installed package inventory instead of the blanket dependency reserve. The sampled EW71 qualifies for Lite at 8,716 KiB including dependencies and reserve, against 8,820 KiB reported free. This is eligibility, not proof of physical installation. Other releases need their matching bundle or preinstalled dependencies.
+
+Portal designer now has a reusable media library: upload, preview, apply to a draft, download and delete images or MP3 cues. Published designs retain their embedded copies. The real backend and offline preview implement these operations. An unfiltered LAN/WAN bridge can now carry a guest VLAN directly without a preliminary bridge conversion; native untagged settings remain unchanged. Tagged traffic crosses every member cable port unless the advanced port-isolation workflow is used.
+
+See [lab.25 installation, recovery and test results](docs/Lab25-Offline-Media-VLAN.md). Router installation and ESP flashing remain paused; the firmware is unchanged.
 
 ## Lab.22 serial coin controllers
 
@@ -155,7 +163,7 @@ The authoritative database is `/etc/blazepiso/ledger.db`. For a private, transac
 
 ## Build
 
-The build entry point is `python tools/build.py --out dist --esp-index PATH_TO_INDEX --esp-downloads ARDUINO_PACKAGE_CACHE --esptool-zip PATH_TO_ESPTOOL_ZIP`. Windows packaging uses the .NET Framework C# compiler, Python 3, PuTTY Plink and its accompanying LICENCE, and Arduino CLI with ESP8266 core 3.1.2. Install the board platform from its official index. On Windows, use a short build path for the Xtensa toolchain if the compiler cannot find standard headers. The firmware sketch is `controller/RemoteCS/RemoteCS.ino`. The controller archive embedded in the installer and distributed separately includes the sketch, all project headers, the pinned ESP8266 platform distribution, and its Windows tool archives. `--packages-only` rebuilds just the router ZIPs. `--firmware PATH` packages a previously compiled matching firmware.
+The build entry point is `python tools/build.py --out dist --dependency-bundles PATH_TO_OFFLINE_DEPENDENCIES_ZIP --serial-native PATH_TO_NATIVE_HELPERS --esp-index PATH_TO_INDEX --esp-downloads ARDUINO_PACKAGE_CACHE --esptool-zip PATH_TO_ESPTOOL_ZIP`. Windows packaging uses the .NET Framework C# compiler, Python 3, PuTTY Plink and its accompanying LICENCE, and Arduino CLI with ESP8266 core 3.1.2. Install the board platform from its official index. On Windows, use a short build path for the Xtensa toolchain if the compiler cannot find standard headers. The firmware sketch is `controller/RemoteCS/RemoteCS.ino`. The controller archive embedded in the installer and distributed separately includes the sketch, all project headers, the pinned ESP8266 platform distribution, and its Windows tool archives. `--packages-only` rebuilds just the router ZIPs. `--firmware PATH` packages a previously compiled matching firmware.
 
 ## Source recovery
 

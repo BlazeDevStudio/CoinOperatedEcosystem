@@ -46,7 +46,6 @@ function mockNetwork(body){
    if(parent.conduit||parent.master)fail('Select the VLAN-filtered bridge, not a DSA CPU conduit or enslaved port.');
    if(n.vlans.some(v=>(v.vlan||v.vid)===d.vid))fail('This VLAN already exists; it was not overwritten.');
    if(parent.filtering&&(!d.ports||d.ports.split(' ').some(p=>!parent.ports.includes(p))))fail('Select valid tagged trunk ports.');
-   if(parent.bridge&&!parent.filtering)fail('Prepare and confirm the hybrid bridge first.');
    if(!parent.filtering&&d.ports)fail('Port selection is only for VLAN-filtered bridges.');
    next.vlans.push({id:'bpv'+d.vid,vlan:d.vid,device:d.parent,ports:d.ports,role:d.role,managed:true});if(d.role==='ap')next.interfaces.push({id:'bpn'+d.vid,device:'br-bpv'+d.vid,proto:'none'});
    summary='Add VLAN '+d.vid+' on '+d.parent+' ('+d.ports+' tagged), role '+d.role+'. Existing VLANs and untagged assignments remain unchanged. The far end must carry the same ID.';

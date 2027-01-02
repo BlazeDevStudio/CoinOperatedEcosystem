@@ -292,7 +292,11 @@ vlan_edit() {
   for s in $(uci show network | sed -n 's/^network\.\([^.=]*\)=bridge-vlan$/\1/p');do [ "$(get network.$s.device):$(get network.$s.vlan)" != "$parent:$vid" ] || fail 'VLAN ID already configured on this bridge.';done
  else
   ! uci show network | grep -q '=switch$' || fail 'This legacy switch needs native OpenWrt switch-port VLAN configuration first.'
-  [ ! -d "$netroot/$parent/bridge" ] || fail 'Use Prepare hybrid bridge first, then confirm connectivity before adding tagged VLANs.'
+  # A VLAN child of an unfiltered bridge carries tagged traffic across all its ports.
+  # Do not change native/PVID assignments for this supported shared-trunk path.
+  if [ -d "$netroot/$parent/bridge" ];then
+   [ "$(get network.bpzdev.name)" != "$parent" ] || fail 'Use the upstream bridge, not the customer bridge.'
+  fi
   [ -z "$ports" ] || fail 'Port selection is only for VLAN-filtered bridges.'
   put network.$sid device;put network.$sid.type 8021q;put network.$sid.ifname "$parent";put network.$sid.vid "$vid";put network.$sid.name "$child"
  fi
@@ -305,7 +309,7 @@ vlan_edit() {
   put network.bpvb$vid device;put network.bpvb$vid.type bridge;put network.bpvb$vid.name "br-bpv$vid";put network.bpvb$vid.bridge_empty 1;del network.bpvb$vid.ports;cfg add_list "network.bpvb$vid.ports=$child"
   put network.bpn$vid interface;put network.bpn$vid.device "br-bpv$vid";put network.bpn$vid.proto none
  fi
- echo "Add VLAN $vid on $parent ($ports tagged), role $role. Existing VLANs and untagged port assignments remain unchanged. AP mode creates bpn$vid without an IP or DHCP server; bind an SSID to it. The far end must carry the same VLAN ID."
+ echo "Add VLAN $vid on $parent ($ports tagged), role $role. Existing VLANs and untagged port assignments remain unchanged. On an unfiltered bridge this VLAN crosses all member cable ports, including WAN if present; it is not port-isolated. AP mode creates bpn$vid without an IP or DHCP server; bind an SSID to it. The far end must carry the same VLAN ID."
 }
 remove_edit() {
  jfield id;ident "$id" || fail 'Invalid profile.'

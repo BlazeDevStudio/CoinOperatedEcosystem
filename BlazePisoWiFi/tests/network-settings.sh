@@ -168,4 +168,13 @@ printf 2 > /tmp/dsa-test/cpu0/ifindex
 printf 2 > /tmp/dsa-test/lan2/iflink
 printf 00000000 > /tmp/dsa-test/lan2/phys_switch_id
 if printf '%s' '{"kind":"vlan","vid":"222","parent":"cpu0","role":"ap","ports":""}' | BP_NETWORK_SYSFS=/tmp/dsa-test sh "$lib/network-settings" review;then exit 1;fi
+sqlite3 /etc/blazepiso/ledger.db 'UPDATE slot SET target=NULL,until_at=0'
+export BP_NETWORK_SYSFS=/tmp/shared-bridge-test
+mkdir -p "$BP_NETWORK_SYSFS/br-shared/bridge"
+echo 0 > "$BP_NETWORK_SYSFS/br-shared/bridge/vlan_filtering"
+review '{"kind":"vlan","vid":"20","parent":"br-shared","role":"guest","ports":""}';apply;waitready;net confirm "$token"
+[ "$(uci get network.bpv20.ifname)" = br-shared ]
+review '{"kind":"remove","id":"bpv20"}';apply;waitready;net confirm "$token"
+review '{"kind":"vlan","vid":"20","parent":"br-shared","role":"guest","ports":""}';apply;waitready;net confirm "$token"
+[ "$(uci get network.bpv20.name)" = br-shared.20 ]
 echo NETWORK_SETTINGS_TESTS_PASSED

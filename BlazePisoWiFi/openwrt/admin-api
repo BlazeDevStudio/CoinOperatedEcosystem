@@ -15,12 +15,16 @@ read_post 196608 || deny
 op=$(printf '%s\n' "$body" | head -n1);op=${op%% *}
 audit_op=$op
 if [ "$op" = accounts ];then audit_op=$(printf '%s\n' "$body" | head -n1 | tr ' ' '-');fi
-case "$audit_op" in domain-save|domain-delete|transfer-apply|accounts-add|accounts-edit|accounts-remove|accounts-role|themes-save|themes-delete|net-apply|net-confirm|net-rollback|coin-terms-save|coin-terms-reset|session-policy-save|session-policy-reset|system-action|restore-apply|bonus-save|bonus-delete|voucher-plan-save|voucher-plan-delete|voucher-plan-issue|slot-rate-save|slot-rate-reset|customer-label-save|controller-label-save|voucher-policy-save|appearance-save|coin-policy-save|session-manage|voucher-batch|lamp-save|system-save|publish|rate|revoke|voucher|remote-lamp|remote-approve|remote-save|map-slot|serial-reset|bandwidth)
+case "$audit_op" in media-save|media-delete|domain-save|domain-delete|transfer-apply|accounts-add|accounts-edit|accounts-remove|accounts-role|themes-save|themes-delete|net-apply|net-confirm|net-rollback|coin-terms-save|coin-terms-reset|session-policy-save|session-policy-reset|system-action|restore-apply|bonus-save|bonus-delete|voucher-plan-save|voucher-plan-delete|voucher-plan-issue|slot-rate-save|slot-rate-reset|customer-label-save|controller-label-save|voucher-policy-save|appearance-save|coin-policy-save|session-manage|voucher-batch|lamp-save|system-save|publish|rate|revoke|voucher|remote-lamp|remote-approve|remote-save|map-slot|serial-reset|bandwidth)
  BP_AUDIT_ID=$(sh "$BP_HOME/admin-audit" begin "$audit_op") || deny 'Could not record this administrative request. Check writable storage.'
  valid "$BP_AUDIT_ID" '^[1-9][0-9]{0,15}$' || deny
  export BP_AUDIT_ID;trap 'audit_finish interrupted' EXIT;;esac
 sh "$BP_HOME/access-policy" "$op" || deny 'This account does not have permission for that operation.'
 case "$body" in accounts|'accounts '*) printf '%s\n' "$body" | sh "$BP_HOME/accounts";exit;;esac
+case "$body" in 'media-save '*)
+ name=$(printf '%s\n' "$body" | head -n1);name=${name#media-save }
+ r=$(printf '%s\n' "$body" | tail -n +2 | sh "$BP_HOME/media-library" save "$name" 2>&1) || deny "${r:-Invalid media}"
+ reply "$r";;esac
 case "$body" in 'themes-save '*)
  name=$(printf '%s\n' "$body" | head -n1);name=${name#themes-save }
  r=$(printf '%s\n' "$body" | tail -n +2 | sh "$BP_HOME/theme-library" save "$name" 2>&1) || deny "${r:-Invalid design}"
@@ -31,6 +35,7 @@ case "$body" in 'net-review '*)
 IFS=' '; set -- $body
 full() { [ "$(cat "$BP_HOME/edition")" = Full ] || deny 'Full edition required'; }
 case "${1:-}" in
+ media-list|media-load|media-delete) op=${1#media-};shift;r=$(sh "$BP_HOME/media-library" "$op" "$@" 2>&1) || deny "${r:-Media operation failed}";reply "$r";;
  domain-list|domain-save|domain-delete) op=${1#domain-};shift;r=$(sh "$BP_HOME/domain-rules" "$op" "$@" 2>&1) || deny "${r:-Domain operation failed}";reply "$r";;
  transfer-candidates|transfer-review|transfer-apply|transfer-history) op=${1#transfer-};shift;r=$(sh "$BP_HOME/session-transfer" "$op" "$@" 2>&1) || deny "${r:-Transfer failed}";reply "$r";;
  serial-settings|serial-reset)

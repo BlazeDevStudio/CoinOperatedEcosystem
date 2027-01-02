@@ -1,0 +1,49 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")"
+operation=${1:-check}
+case "$operation" in estimate|check|install);;*)echo 'Use estimate, check or install.';exit 1;;esac
+. /etc/openwrt_release
+read -r expected_release expected_arch manager < profile
+[ "$DISTRIB_RELEASE" = "$expected_release" ] || { echo 'Offline bundle release does not match this router.';exit 1; }
+if [ "$manager" = apk ];then actual=${DISTRIB_ARCH:-unknown};else actual=$(opkg print-architecture | awk '$2!="all" && $2!="noarch" {print $2}' | tail -1);fi
+[ "$actual" = "$expected_arch" ] || { echo 'Offline bundle CPU package architecture mismatch.';exit 1; }
+sha256sum -c SHA256SUMS >/dev/null
+if [ "$manager" = apk ];then apk info 2>/dev/null > installed.names;else opkg list-installed | awk '{print $1}' > installed.names;fi
+[ -s installed.names ] || { echo 'Cannot read the installed package inventory.';exit 1; }
+needed=$(awk -F '|' 'NR==FNR {have[$1]=1;next} !have[$1] {n+=$3} END{print n+0}' installed.names sizes.tsv)
+if [ "$operation" = estimate ];then echo "$needed";exit;fi
+# Verify original repository signatures before any package installation.
+if [ "$manager" = apk ];then
+ apk verify ./*/packages.adb
+ : > repositories
+ for feed in base packages core;do printf '%s/%s/packages.adb\n' "$PWD" "$feed" >> repositories;done
+ apk --repositories-file "$PWD/repositories" --no-network add --simulate sqlite3-cli openssl-util ip-bridge flock jsonfilter uhttpd > package-plan 2>&1 || { cat package-plan;exit 1; }
+ cat package-plan
+ # The space estimate covers missing packages, not replacing existing firmware packages.
+ if grep -Eq ' (Upgrading|Downgrading|Reinstalling|Purging|Removing) ' package-plan;then
+  echo 'This bundle would replace an installed package. Update the base dependencies separately, then reconnect.';exit 1
+ fi
+ [ "$operation" != check ] || exit 0
+ apk --repositories-file "$PWD/repositories" --no-network add sqlite3-cli openssl-util ip-bridge flock jsonfilter uhttpd
+else
+ for feed in base packages core;do
+  verified=0
+  for key in /etc/opkg/keys/*;do if usign -V -m "$feed/Packages" -x "$feed/Packages.sig" -p "$key" 2>/dev/null;then verified=1;break;fi;done
+  [ "$verified" = 1 ] || { echo "Untrusted offline package index: $feed";exit 1; }
+ done
+ # Hashes here are checked against the signed upstream Packages files as well.
+ while IFS='|' read -r name version size path sha;do
+  expected=$(awk -v p="${path##*/}" 'BEGIN{RS="";FS="\n"} {file="";hash="";for(i=1;i<=NF;i++){if($i ~ /^Filename: /)file=substr($i,11);if($i ~ /^SHA256sum: /)hash=substr($i,12)}if(file==p)print hash}' "${path%/*}/Packages")
+  [ "$sha" = "$expected" ] || { echo 'Signed package index mismatch';exit 1; }
+ done < sizes.tsv
+ : > opkg.conf
+ printf 'dest root /\narch all 1\narch noarch 1\narch %s 10\n' "$expected_arch" >> opkg.conf
+ set --
+ while IFS='|' read -r name version size path sha;do grep -Fxq "$name" installed.names || set -- "$@" "$PWD/$path";done < sizes.tsv
+ if [ "$#" -gt 0 ];then
+  opkg -f "$PWD/opkg.conf" --noaction install "$@"
+  [ "$operation" != check ] || exit 0
+  opkg -f "$PWD/opkg.conf" install "$@"
+ fi
+fi

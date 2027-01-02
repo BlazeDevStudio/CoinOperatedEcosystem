@@ -29,9 +29,28 @@ namespace Blaze {
    var script=Encoding.UTF8.GetString(Transport.Asset("probe.sh")).Replace("\r\n","\n");
    return Transport.Ssh(r,k,p,"sh -s",Encoding.UTF8.GetBytes(script),ct);
   }
-  public static Task<string> Install(Route r,string k,string p,string ed,CancellationToken ct){
-   const string cmd="set -e; d=$(mktemp -d /tmp/blaze-install.XXXXXX); trap 'rm -rf \"$d\"' EXIT; cd \"$d\"; tar xzf -; sha256sum -c MANIFEST.sha256 >/dev/null; sh install.sh auto";
-   return Transport.Ssh(r,k,p,cmd,Overlay(ed),ct);
+  static string DependencyProfile(string info){return Value(info,"release")+"-"+Value(info,"package_arch")+"-"+Value(info,"manager");}
+  static byte[] DependencyAsset(string name){using(var ms=new MemoryStream(Transport.Asset("BlazePisoWiFi-OfflineDependencies.zip")))using(var z=new ZipArchive(ms)){var e=z.GetEntry(name);if(e==null)return null;using(var input=e.Open())using(var output=new MemoryStream()){input.CopyTo(output);return output.ToArray();}}}
+  static long DependencySize(string info){
+   var raw=DependencyAsset("catalog.tsv");string prefix=DependencyProfile(info)+"|",installed=" "+Value(info,"installed_packages")+" ";bool found=false;long size=0;
+   foreach(var row in Encoding.UTF8.GetString(raw).Split('\n'))if(row.StartsWith(prefix)){found=true;var f=row.Split('|');if(!installed.Contains(" "+f[1]+" "))size+=long.Parse(f[2]);}
+   return found?size:-1;
+  }
+  public static async Task<string> Install(Route r,string k,string p,string ed,CancellationToken ct){
+   string info=await Probe(r,k,p,ct),file="/tmp/blaze-deps-"+Guid.NewGuid().ToString("N")+".tgz";
+   byte[] deps=ed=="UltraLight"?null:DependencyAsset(DependencyProfile(info)+".tgz");
+   string available=" "+Value(info,"dependencies")+" ";
+   var required=ed=="UltraLight"?new[]{"sqlite3","openssl","uhttpd","flock","jsonfilter"}:new[]{"sqlite3","openssl","uhttpd","flock","jsonfilter","bridge"};
+   if(deps==null&&required.Any(n=>!available.Contains(" "+n+" ")))throw new IOException("No matching offline dependency bundle for "+DependencyProfile(info)+". Install the required dependencies for this exact OpenWrt release first, or use an installer containing its matching bundle.");
+   string result=null;Exception error=null;
+   try{
+    if(deps!=null)await Transport.Ssh(r,k,p,"umask 077; cat > "+file,deps,ct);
+    string unpack=deps==null?"":"tar xzf "+file+"; ";
+    string cmd="set -e; d=$(mktemp -d /tmp/blaze-install.XXXXXX); trap 'rm -rf \"$d\"' EXIT; cd \"$d\"; tar xzf -; sha256sum -c MANIFEST.sha256 >/dev/null; "+unpack+"sh install.sh auto";
+    result=await Transport.Ssh(r,k,p,cmd,Overlay(ed),ct);
+   }catch(Exception e){error=e;}
+   if(deps!=null){try{await Transport.Ssh(r,k,p,"rm -f "+file,null,CancellationToken.None);}catch{if(error==null)throw;}}
+   if(error!=null)throw error;return result;
   }
   public static string Value(string info,string key){return info.Split('\n').Where(l=>l.StartsWith(key+"=")).Select(l=>l.Substring(key.Length+1).Trim()).FirstOrDefault()??"";}
   static long PackageSizeKiB(string edition){
@@ -44,7 +63,8 @@ namespace Blaze {
    if(!long.TryParse(Value(info,"free_kib"),out free)||!long.TryParse(Value(info,"flash_estimate_kib"),out flash)||!long.TryParse(Value(info,"ram_kib"),out ram))throw new IOException("Incomplete router capability report");
    string deps=" "+Value(info,"dependencies")+" ";
    if(!deps.Contains(" fw4 ")||!deps.Contains(" nft "))throw new IOException("This build requires firewall4 and nftables.");
-   long reserve=1024+new[]{"sqlite3","openssl","uhttpd","flock","bridge"}.Count(n=>!deps.Contains(" "+n+" "))*3072;
+   long bundled=DependencySize(info);
+   long reserve=1024+(bundled>=0?bundled:new[]{"sqlite3","openssl","uhttpd","flock","bridge","jsonfilter"}.Count(n=>!deps.Contains(" "+n+" "))*3072);
    long lite=reserve+PackageSizeKiB("Lite");
    if(free<lite){
     long ultra=384+PackageSizeKiB("UltraLight");

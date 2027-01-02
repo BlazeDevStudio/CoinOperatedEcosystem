@@ -109,3 +109,12 @@ Added reviewed controller-to-guest-VLAN binding, native bridge FDB purchase auth
 ## Lab.23 path diagnostics and physical AP reconciliation
 
 Added real network-path/storage report and export to Lite/Full, plus a preview using saved simulated state. DSA CPU interfaces are excluded and rejected as guest trunk or direct-LAN choices. EW71 physical testing demonstrated VLAN20 SSID traffic, R3P DHCP and portal access after correcting AP bridge topology. The AP correction remains; temporary server/test-client changes were removed. See Lab23-EW71.md for evidence and remaining physical limits. Wider gaps such as fair-queue shaping, portal media library, dashboard updates and financial disaster recovery remain open; this batch does not claim full reference parity.
+
+
+## Lab.25 media library and installation usability
+
+Reusable media now has persistent upload/list/load/delete operations in Lite/Full, with preview, application to a draft and export. It shares the existing validated publish path; removing a library item does not remove published media. Storage and item limits protect the accounting reserve. The offline preview supports the same workflow and persistence. This closes the basic reusable library gap, not advanced image/video editing or unlimited media storage.
+
+VLAN creation on an existing unfiltered bridge no longer requires an initial conversion. Review explains that all member cable ports carry the tagged VLAN. Native tests and browser tests cover create/delete/recreate VLAN20, alongside existing confirmation/rollback checks. Per-port isolation still uses the advanced workflow.
+
+Offline dependency bundles now cover the three documented release/architecture profiles. Native APK and OPKG simulations passed without installation; actual flash-space and installation acceptance remain owner tests. Remaining gaps include fair-queue shaping, remote monitoring, dashboard software updates, hardware shutdown, financial disaster recovery and unsupported proprietary theme functions. Full reference parity is not claimed.

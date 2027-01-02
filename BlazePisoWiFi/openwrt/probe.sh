@@ -60,3 +60,5 @@ echo "guest_address=$(uci -q get network.bpz.ipaddr || true)"
 if [ -f /etc/blazepiso/owned ] && command -v sqlite3 >/dev/null;then
  echo "current_slot_mode=$(sqlite3 /etc/blazepiso/ledger.db "SELECT mode FROM slot WHERE id='slot1'" 2>/dev/null || true)"
 fi
+
+if command -v apk >/dev/null;then echo "installed_packages=$(apk info 2>/dev/null | tr '\n' ' ')";else echo "installed_packages=$(opkg list-installed | awk '{print $1}' | tr '\n' ' ')";fi

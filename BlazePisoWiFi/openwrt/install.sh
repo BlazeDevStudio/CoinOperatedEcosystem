@@ -44,8 +44,14 @@ if [ "$edition" = UltraLight ];then
  for name in openssl sqlite3 uhttpd flock jsonfilter;do command -v "$name" >/dev/null || { echo "Ultra Light requires $name already installed in the base OS or external storage. Missing dependencies may exceed 1â€“2 MiB.";exit 1; };done
  [ ! -f "$state/portal.json" ] || [ "$(wc -c < "$state/portal.json")" -le 8192 ] || { echo 'Export the existing large portal design and switch to the compact design before selecting Ultra Light.';exit 1; }
 fi
-for name in openssl sqlite3 uhttpd flock;do command -v "$name" >/dev/null || required=$((required+3072));done
-[ "$edition" = UltraLight ] || command -v bridge >/dev/null || required=$((required+3072))
+if [ -f dependencies/install.sh ];then
+ dependency_kib=$(sh dependencies/install.sh estimate)
+ case "$dependency_kib" in ''|*[!0-9]*)echo 'Invalid offline dependency size';exit 1;;esac
+ required=$((required+dependency_kib))
+else
+ for name in openssl sqlite3 uhttpd flock jsonfilter;do command -v "$name" >/dev/null || required=$((required+3072));done
+ [ "$edition" = UltraLight ] || command -v bridge >/dev/null || required=$((required+3072))
+fi
 reserve=$(cat payload/storage-reserve-kib)
 required=$((required+reserve))
 [ "$(df -Pk "$w" | awk 'END{print $4}')" -ge "$required" ] || { echo "Need $required KiB free including dependency and ledger reserve"; exit 1; }
@@ -68,8 +74,10 @@ command -v flock >/dev/null || packages="$packages flock"
 command -v sqlite3 >/dev/null || packages="$packages sqlite3-cli"
 command -v openssl >/dev/null || packages="$packages openssl-util"
 command -v uhttpd >/dev/null || packages="$packages uhttpd"
+command -v jsonfilter >/dev/null || packages="$packages jsonfilter"
 if [ -n "$packages" ];then
- if command -v apk >/dev/null;then apk update && apk add $packages;else opkg update && opkg install $packages;fi
+ if [ -f dependencies/install.sh ];then sh dependencies/install.sh install
+ elif command -v apk >/dev/null;then apk update && apk add $packages;else opkg update && opkg install $packages;fi
 fi
 [ "$(sqlite3 :memory: 'SELECT unixepoch()>0')" = 1 ] || { echo 'SQLite 3.38 or newer required'; exit 1; }
 [ ! -e "$staged" ] || { echo 'Prior staging directory exists, inspect it before retrying'; exit 1; }

@@ -18,7 +18,7 @@ def package(edition, out, verifier=None, portal_template=None, serial_native=Non
         files["payload/initial-admin.hash"] = verifier
     for name in ("common","schema.sql"):
         add("payload/"+name, "core/"+name)
-    for name in ("network-diagnostics","serial-device","serial-pulses","serial-account","serial-settings","gate","vendo-network","usb-diagnostics","domain-rules","session-transfer","radio-hardware","admin-audit","session-policy","plan-terms","service","driver","apply-schema","remote-config","admin-operations","management-extra","benefits","access-policy","network-settings","network-recover","lamp-state","system-settings","system-actions","backup","restore","restore-web","bandwidth","configure-driver","accounts","web-access","set-address","check-web"):
+    for name in ("media-library","network-diagnostics","serial-device","serial-pulses","serial-account","serial-settings","gate","vendo-network","usb-diagnostics","domain-rules","session-transfer","radio-hardware","admin-audit","session-policy","plan-terms","service","driver","apply-schema","remote-config","admin-operations","management-extra","benefits","access-policy","network-settings","network-recover","lamp-state","system-settings","system-actions","backup","restore","restore-web","bandwidth","configure-driver","accounts","web-access","set-address","check-web"):
         add("payload/"+name,"openwrt/"+name)
     for name in ("uninstall.sh","probe.sh","install.sh"):
         add(name, "openwrt/"+name)
@@ -134,6 +134,7 @@ def main():
     p.add_argument('--esp-downloads',type=Path,help='Arduino downloads/packages directory')
     p.add_argument('--firmware',type=Path,help='Prebuilt RemoteCS .bin; otherwise build with arduino-cli')
     p.add_argument('--portal-template',type=Path,help='Owner-supplied LPB 15.3 Blue design ZIP')
+    p.add_argument('--dependency-bundles',type=Path,required=True)
     p.add_argument('--serial-native',type=Path,required=True,help='Directory built by tools/build_serial.py with manifest.json')
     p.add_argument('--packages-only',action='store_true')
     p.add_argument('--plink',type=Path,default=Path('C:/Program Files/PuTTY/plink.exe'))
@@ -160,6 +161,8 @@ def main():
     source = out/'BlazePisoWiFi-ESP8266-RemoteCS.zip'
     if not (args.esp_index and args.esp_downloads):
         p.error("Supply --esp-index and --esp-downloads to embed the current complete Arduino source")
+    shutil.copyfile(args.dependency_bundles,out/'BlazePisoWiFi-OfflineDependencies.zip')
+    resources.update({'BlazePisoWiFi-OfflineDependencies.zip':out/'BlazePisoWiFi-OfflineDependencies.zip'})
     resources.update({source.name:source,'esptool.zip':args.esptool_zip})
     resources.update({'plink.exe':args.plink,'PuTTY-LICENCE':args.plink.parent/'LICENCE','probe.sh':ROOT/'openwrt/probe.sh'})
     subprocess.run([str(csc),'/nologo','/codepage:65001','/target:winexe','/platform:anycpu','/optimize+','/reference:System.Windows.Forms.dll','/reference:System.Drawing.dll','/reference:System.IO.Compression.dll','/reference:System.IO.Compression.FileSystem.dll','/out:'+str(out/'BlazePisoWiFi-Installer.exe')]+['/resource:'+str(path)+','+name for name,path in resources.items()]+[str(f) for f in sorted((ROOT/'installer').glob('*.cs'))],check=True)
