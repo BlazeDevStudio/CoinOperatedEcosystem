@@ -1,15 +1,37 @@
 #!/bin/sh
 set -eu
 . /usr/lib/blazepiso/common
-address=$(uci -q get network.bpz.ipaddr)
-ip_ok "$address"
-chain=$(nft list chain inet blazepiso captive)
-for port in 80 443;do
- printf '%s\n' "$chain" | grep -F "ip daddr $address tcp dport $port redirect" >/dev/null || exit 1
+fail() { echo "Verification failed: $*" >&2; exit 1; }
+address=$(uci -q get network.bpz.ipaddr) || fail 'guest address missing'
+ip_ok "$address" || fail 'invalid guest address'
+chain=$(nft list chain inet blazepiso captive) || fail 'captive firewall chain missing'
+for pair in 80:8088 443:8448;do
+ port=${pair%:*};target=${pair#*:}
+ printf '%s\n' "$chain" | grep -F "iifname @guest_links ip daddr @portal_addresses tcp dport $port dnat ip to $address:$target" >/dev/null || fail "guest TCP $port mapping to $address:$target missing"
 done
-wget -qO /dev/null "http://$address:8088/"
-wget -qO /dev/null http://127.0.0.1:8488/
+nft list set inet blazepiso portal_addresses | grep -Fw "$address" >/dev/null || fail 'guest address missing from portal destination set'
+wget -T 8 -qO /dev/null "http://$address:8088/" || fail 'customer HTTP listener unavailable'
+wget -T 8 -qO /dev/null http://127.0.0.1:8488/ || fail 'local admin HTTP listener unavailable'
 cert="$BP_DATA/web/$address/server.crt"
-printf 'GET /admin/ HTTP/1.0\r\nHost: %s\r\nConnection: close\r\n\r\n' "$address" |
- openssl s_client -quiet -verify_return_error -verify_ip "$address" -CAfile "$cert" -connect "$address:8448" 2>/dev/null |
- grep -q '^HTTP/1\.[01] 401 '
+[ -s "$cert" ] || fail 'admin TLS certificate missing'
+temp=$(mktemp -d /tmp/blaze-verify.XXXXXX) || fail 'temporary storage unavailable'
+client='';watcher=''
+cleanup() {
+ [ -z "$client" ] || kill "$client" 2>/dev/null || :
+ [ -z "$watcher" ] || kill "$watcher" 2>/dev/null || :
+ rm -rf "$temp"
+}
+trap cleanup EXIT
+trap 'exit 1' HUP INT TERM
+printf 'GET /admin/ HTTP/1.0\r\nHost: %s\r\nConnection: close\r\n\r\n' "$address" > "$temp/request"
+openssl s_client -quiet -verify_return_error -verify_ip "$address" -CAfile "$cert" -connect "$address:8448" < "$temp/request" > "$temp/response" 2> "$temp/error" &
+client=$!
+(sleep 10;kill "$client" 2>/dev/null || :) &
+watcher=$!
+wait "$client" || :
+client=''
+kill "$watcher" 2>/dev/null || :
+wait "$watcher" 2>/dev/null || :
+watcher=''
+grep -q '^HTTP/1\.[01] 401 ' "$temp/response" || fail 'authenticated HTTPS listener or certificate check failed (expected 401)'
+echo 'Verified captive DNAT, customer portal, local admin and authenticated HTTPS.'

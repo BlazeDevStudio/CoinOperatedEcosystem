@@ -168,6 +168,7 @@ async function mockAdminImpl(body){
  case 'lamp-save':station.lamps??={};station.lamps[a]=body.split(' ').slice(2).join(' ');break;
  case 'collection-log':return (station.ends||[]).map(x=>x.join('|')).join('\n');
  case 'adjustment-log':return (station.adjustments||[]).map(x=>x.join('|')).join('\n');
+ case 'verify-services':return station.demoServiceFailure?'OFFLINE SIMULATION: customer HTTP listener unavailable.':'OFFLINE SIMULATION: captive DNAT, customer portal and authenticated admin checks passed. No router was contacted.';
  case 'network-diagnostics':return 'OFFLINE SIMULATION - no hardware measured\n'+JSON.stringify({interfaces:station.network.interfaces,vlans:station.network.vlans,devices:station.network.devices,free_overlay_kib:8820,uart:'ttyS0 reserved: system console'},null,2);
  case 'network-info':return 'Offline preview: example guest bridge br-blaze at 12.6.20.1. Connect to a router to inspect its actual network and radios.';
  case 'backup-export':return btoa(unescape(encodeURIComponent(JSON.stringify(mockBackup()))));
